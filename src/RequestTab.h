@@ -100,6 +100,7 @@ private:
     void updateSearch(bool jump);
     void paintMatches(bool jump);
     void stepMatch(int delta);
+    void stopScrolling();
 
     static QString formatSize(qint64 bytes);
 

@@ -198,6 +198,40 @@ void KineticScroll::restoreSaved()
     g_scrollMultiplier = qBound(1, settings.value("slippery_scroll", 1).toInt(), 7);
 }
 
+void KineticScroll::stop()
+{
+    m_idle.stop();
+    m_frame.stop();
+    m_velocityX = 0;
+    m_velocityY = 0;
+}
+
+bool KineticScroll::isScrolling() const
+{
+    return m_frame.isActive() || m_idle.isActive();
+}
+
+void KineticScroll::stopFor(QAbstractScrollArea *area)
+{
+    if (!area)
+        return;
+    const auto list = area->findChildren<KineticScroll *>();
+    for (auto *scroll : list)
+        scroll->stop();
+}
+
+bool KineticScroll::isScrolling(QAbstractScrollArea *area)
+{
+    if (!area)
+        return false;
+    const auto list = area->findChildren<KineticScroll *>();
+    for (auto *scroll : list) {
+        if (scroll->isScrolling())
+            return true;
+    }
+    return false;
+}
+
 KineticScroll::KineticScroll(QAbstractScrollArea *area)
     : QObject(area)
     , m_area(area)

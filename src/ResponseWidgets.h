@@ -62,12 +62,19 @@ class QAbstractScrollArea;
 // with friction afterwards. Mouse wheel notches and Ctrl+wheel zoom are left to the view.
 class KineticScroll : public QObject
 {
+    Q_OBJECT
+
 public:
     explicit KineticScroll(QAbstractScrollArea *area);
 
     static int multiplier();
     static void setMultiplier(int factor);
     static void restoreSaved();
+
+    void stop();
+    bool isScrolling() const;
+    static void stopFor(QAbstractScrollArea *area);
+    static bool isScrolling(QAbstractScrollArea *area);
 
 protected:
     bool eventFilter(QObject *watched, QEvent *event) override;

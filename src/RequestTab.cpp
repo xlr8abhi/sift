@@ -1246,6 +1246,7 @@ bool RequestTab::eventFilter(QObject *watched, QEvent *event)
         if (key->key() == Qt::Key_Return || key->key() == Qt::Key_Enter) {
             if (key->modifiers() & Qt::ControlModifier)
                 return false;
+            stopScrolling();
             stepMatch(key->modifiers() & Qt::ShiftModifier ? -1 : 1);
             return true;
         }
@@ -1255,6 +1256,7 @@ bool RequestTab::eventFilter(QObject *watched, QEvent *event)
 
 void RequestTab::openSearch()
 {
+    stopScrolling();
     if (m_tabs->currentWidget() == m_headersPane && !m_headersPane->rawActive()) {
         m_headersPane->focusFilter();
         return;
@@ -1289,6 +1291,9 @@ void RequestTab::closeSearch()
 
 void RequestTab::updateSearch(bool jump)
 {
+    if (jump)
+        stopScrolling();
+
     m_matches.clear();
     for (QPlainTextEdit *edit : {static_cast<QPlainTextEdit *>(m_pretty), m_raw, m_headers})
         setHighlights(edit, {});
@@ -1358,8 +1363,17 @@ void RequestTab::paintMatches(bool jump)
     }
 }
 
+void RequestTab::stopScrolling()
+{
+    KineticScroll::stopFor(m_pretty);
+    KineticScroll::stopFor(m_raw);
+    KineticScroll::stopFor(m_headers);
+    KineticScroll::stopFor(m_render);
+}
+
 void RequestTab::stepMatch(int delta)
 {
+    stopScrolling();
     if (m_matches.isEmpty())
         return;
     const int n = m_matches.size();
