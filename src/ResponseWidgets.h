@@ -65,6 +65,10 @@ class KineticScroll : public QObject
 public:
     explicit KineticScroll(QAbstractScrollArea *area);
 
+    static int multiplier();
+    static void setMultiplier(int factor);
+    static void restoreSaved();
+
 protected:
     bool eventFilter(QObject *watched, QEvent *event) override;
 
@@ -72,9 +76,11 @@ private:
     bool wheel(QWheelEvent *event);
     void startGlide();
     void glide();
-    void moveTo(qreal pixels);
-    qreal position() const; // scroll position in pixels from the top
-    qreal limit() const;    // largest position
+    void moveTo(qreal pixelsX, qreal pixelsY);
+    qreal positionX() const; // horizontal scroll position in pixels
+    qreal positionY() const; // vertical scroll position in pixels from the top
+    qreal limitX() const;    // largest horizontal position
+    qreal limitY() const;    // largest vertical position
     qreal unitPx() const;
 
     QAbstractScrollArea *m_area;
@@ -83,5 +89,6 @@ private:
     QTimer m_frame; // glide animation
     QElapsedTimer m_clock;
     QElapsedTimer m_last;
-    qreal m_velocity = 0; // pixels per second, positive = down
+    qreal m_velocityX = 0; // pixels per second, positive = right
+    qreal m_velocityY = 0; // pixels per second, positive = down
 };

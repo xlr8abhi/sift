@@ -263,7 +263,7 @@ To restyle something:
 - The Settings panel offers 8 to 20 pt for size (stepper) and Default, Light, Normal, Bold for weight.
   "Reset font to defaults" clears both.
 
-## Zoom limits (important)
+## Zoom limits and throttling (important)
 
 Qt's own zoom has no lower bound. Trackpad scrolling shrinks the font to almost
 nothing, every line then fits on screen, and the app freezes laying out the entire
@@ -275,19 +275,78 @@ font to **6 to 36 pt**:
 
 Any new text view that can be zoomed **must** install the same clamp.
 
+### Zoom smoothness on large / raw documents
+In the `Pretty` view, formatted JSON/HTML contains newlines and short text blocks (~40–80 chars).
+`QPlainTextEdit` only lays out visible blocks, so `setFont()` takes ~1 ms and zooming is silky smooth.
+In the `Raw` view, raw API responses (such as minified JSON or single-line HTML hydration scripts) can contain
+millions of characters in a single `QTextBlock`. When zooming or setting the font, Qt's layout engine had to
+shape and measure all 1.6+ million characters on each tick, taking ~280 ms and causing stutter/lag.
+
+To make zooming instant and silky smooth in both tabs:
+- `chunkLongLines()` in `RequestTab.cpp` breaks runs exceeding 2,000 characters at natural delimiters
+  (`,`, `;`, ` `, `}`, `]`, `>`).
+- Dividing single giant blocks into chunks allows `QPlainTextEdit`'s layout engine to format only the 2–3 visible
+  blocks on screen (~0.25 ms per zoom step), completely eliminating layout lag.
+- `RequestTab::copyResponse()` retains the pristine, untouched raw response buffer (`m_rawResponse`) so
+  copying never contains any injected breaks.
+- Mouse wheel and trackpad zoom now updates immediately, smoothly, and synchronously across all tabs at 60+ FPS.
+
 ## Response views
 
 - **Highlighters.** A `QPlainTextEdit` document can hold only one highlighter at a
   time, because the layout keeps one set of formats per block. `RequestTab` therefore
   keeps the JSON and HTML highlighters detached (`setDocument(nullptr)`) and attaches
   exactly one with `setHighlighting(json, markup)`. Never attach two to one document.
-- **Size caps.** Highlighting and the Render tab are skipped above 2 MB
-  (`kMaxHighlightBytes`).
-- **JSON.** `QJsonDocument::toJson` sorts keys alphabetically, so `prettyJson()` is used to
-  keep the server's key order and number text. Invalid JSON is returned unchanged.
-- **Folding.** `FoldingEdit` finds folds from lines ending in `{` or `[` matched with a
-  closing line, and hides blocks with `QTextBlock::setVisible`. Call `resetFolds()`
-  after every `setPlainText`.
+- **Compression and Accept-Encoding.** Qt's `QNetworkAccessManager` automatically adds
+  `Accept-Encoding: gzip, deflate` and decompresses responses transparently. However, if the
+  caller sets `Accept-Encoding` explicitly (common when pasting cURL commands from browser
+  DevTools with `gzip, deflate, br, zstd`), Qt disables automatic decompression and passes the
+  raw binary stream to `readAll()`. `RequestTab::sendRequest()` filters out explicit `Accept-Encoding`
+  headers so QNAM can manage supported compression, and `onFinished()` runs `decompressIfNeeded()`
+  (via `zlib`, auto-detecting gzip `0x1f8b` and zlib headers) as a fallback so compressed payloads
+  are always decoded cleanly into readable text and JSON.
+- **Size caps.** Highlighting and the Render tab are skipped above 10 MiB
+  (`kMaxHighlightBytes`). When skipped, an explicit badge `(plain text > 10MB)` is displayed.
+- **Long-line safety clamp.** Minified documents (e.g. single-line hydration payloads or embedded
+  geoJSON scripts) can place hundreds of thousands of characters on a single block. Both
+  `HtmlHighlighter` and `JsonHighlighter` clamp token highlighting to 3,000 characters per block
+  (`kMaxTokenHighlightPerBlock`). Beyond 3,000 characters on one line, dense tokenization stops so
+  Qt's layout engine (`QTextLayout`) is never overloaded with tens of thousands of format ranges,
+  keeping kinetic scroll smooth.
+- **Zero-allocation tokenizer.** `HtmlHighlighter` and `JsonHighlighter` use `QStringView` and
+  pre-cached `QTextCharFormat` objects (`m_fmtTag`, `m_fmtAttr`, `m_fmtKey`, etc.) to eliminate
+  dynamic heap allocations on every token during highlighting passes.
+- **JSON and HTML formatting.** `QJsonDocument::toJson` sorts keys alphabetically, so `prettyJson()` is used
+  to keep the server's key order and number text. For HTML/XML responses, `prettyHtml()` re-indents markup
+  and splits tags, embedded scripts, and styles onto separate readable lines. This eliminates single-line
+  blobs with hundreds of thousands of characters, ensuring that kinetic scrolling remains silky smooth
+  even when **Wrap Long Lines** is disabled.
+- **Background worker formatting.** Re-indenting large responses on the main thread would drop UI
+  frames. Payloads under 64 KB are formatted synchronously; larger JSON and HTML payloads are populated
+  instantly as raw text and formatted asynchronously in a `QThreadPool` worker (tracked by
+  `m_prettyGeneration`), matching Chrome DevTools' `formatter_worker` model.
+- **Folding and line numbers.** `FoldingEdit` includes an independent line-number gutter
+  (`m_showLineNumbers`, default `true`). Line numbers are rendered in both the Pretty and Raw
+  tabs regardless of whether code folding is enabled. Folding (`m_enabled`) finds folds from lines
+  ending in `{` or `[` matched with a closing line, and hides blocks with `QTextBlock::setVisible`.
+  Calling `resetFolds(false)` skips folding structure while retaining line numbers and proper gutter margins.
+- **Keyboard navigation.** Qt's default read-only text edit treats `Home` and `End` as document-level
+  scrolling keys (jumping to line 1 or the last line of the entire file). In `FoldingEdit`,
+  `keyPressEvent` implements code-editor navigation:
+  - `Home` (`Fn + Left`) jumps to the start of the current line (col 0, resetting horizontal scroll to 0).
+  - `End` (`Fn + Right`) jumps to the end of the current line (scrolling horizontally to reveal the line's end).
+  - `Ctrl + Home` (`Ctrl + Fn + Left`) jumps to the very top of the document (Line 1).
+  - `Ctrl + End` (`Ctrl + Fn + Right`) jumps to the very end of the document.
+  - `Shift` combinations (`Shift + Home` / `Shift + End`) preserve/extend text selections.
+  - `PageUp` / `PageDown` (`Fn + Up` / `Fn + Down`) retain natural page-by-page vertical scrolling.
+- **Viewport rendering fast-paths.** Unformatted or raw responses (like minified HTML/JSON in the Raw tab)
+  often contain single blocks with over a million characters:
+  - *NoWrap mode:* Qt's default `QTextLine::draw()` iterates over all 1.4 million glyphs on every paint event,
+    causing 160 ms frame render times. `FoldingEdit::paintEvent` slices the block horizontally based on
+    viewport bounds and monospace character advance, drawing only the ~120 visible columns in 0.01 ms.
+  - *WidgetWidth mode:* Qt's `QTextLayout::draw()` iterates across all ~17,500 wrapped lines in the block.
+    `FoldingEdit::paintEvent` calculates the vertical line range `[startLine, endLine]` intersecting the
+    viewport and renders only visible lines, keeping kinetic scrolling butter-smooth at 700+ FPS.
 - **Render tab.** It uses `QTextBrowser`, which supports only a CSS2-like subset. There is
   no JavaScript. Images and linked stylesheets are fetched in the background with the
   tab's own network manager (limits: 150 images, 8 MB each, 12 stylesheets, 2 MB each;
@@ -447,15 +506,20 @@ children are counted. It lives in `FoldingEdit`:
   `updateRequest` repaint the whole viewport. Pretty, Raw and Headers are all `FoldingEdit` (folding is simply
   not enabled for the last two).
   `KineticScroll` (in `ResponseWidgets.cpp`, on Pretty, Raw, Headers and Render) filters wheel
-  events on the viewport: it follows touchpad deltas (pixel deltas, or angle deltas below 120),
-  tracks the finger speed, and 55 ms after the last event glides on with exponential friction
-  (`kTau` 0.7 s, starts above 220 px/s, ends below 20 px/s, capped at 10000 px/s). It stops
-  wherever the glide runs out, between two lines like any smooth-scrolling view; there is no
-  snapping to a line. Because the text can rest at a sub-line offset, `FoldingEdit` passes every
+  events on the viewport in both dimensions (vertical and horizontal): it follows touchpad pixel deltas
+  and mouse wheel ticks (including Shift+wheel horizontal scroll and tilt wheels), tracks 2D velocity
+  (`m_velocityX`, `m_velocityY`), and 55 ms after the last event glides on with exponential friction
+  (`kTau` 0.7 s at 1x, starts above 220 px/s, ends below 20 px/s, capped at 10000 px/s). Both vertical (up/down)
+  and horizontal (left/right, `<==` or `==>`) scrolling glide smoothly and independently with realistic physics,
+  stopping cleanly when hitting horizontal or vertical boundaries or when clicking the viewport.
+  A user-facing setting in the Settings panel under `SCROLLING` (`KineticScroll::multiplier()`) provides a
+  segmented selection from **1x** (the standard 0.7s decay glide) up to **7x** (ultra-slippery glide with 3x+ distance),
+  stored persistently in `sift.ini` under `slippery_scroll`.
+  Because the text can rest at a sub-line vertical offset, `FoldingEdit` passes every
   mouse press, move, release and double click to the base class through `shifted()` (position moved
   by `m_shift`), so selection and clicks hit the line that is drawn under the pointer. Scrolling by
-  anything other than the wheel (keys, search, drag past the edge) resets the offset to 0. Mouse-wheel notches (120) and
-  `Ctrl`+wheel zoom are passed through untouched, and platform momentum events
+  anything other than the wheel (keys, search, drag past the edge) resets the vertical offset to 0.
+  `Ctrl`+wheel zoom is passed to zoom handling, and platform momentum events
   (`Qt::ScrollMomentum`) are swallowed so it never doubles up. To tune the feel, change the
   constants at the top of that part of the file.
 - **Scrollbars** are 5 px at rest and 7 px under the pointer (handle margins in `Style.cpp`).
@@ -570,7 +634,7 @@ ones, and read missing fields with a default so files written by an older build 
 - **Check the files directly.** History, session and settings are plain text. Delete
   `session.json` to start with a clean tab set. Delete `~/.cache/sift` to regenerate icons.
 - **Slow or frozen UI** usually means a huge document being laid out (zoom, highlighting
-  of a large response) or a repeated full restyle. Check the zoom clamp, the 2 MB cap, and
+  of a large response) or a repeated full restyle. Check the zoom clamp, the 10 MiB cap, and
   how often `Style::install` runs.
 - **Colours wrong after a theme change** means a widget cached a colour. Connect it to
   `ThemeManager::changed` and recompute (see `RequestTab::onThemeChanged`).

@@ -11,6 +11,8 @@
 #include <QSet>
 #include <QTimer>
 
+class QKeyEvent;
+
 // Read-only viewer for pretty-printed JSON with a line-number gutter and
 // collapsible {...} / [...] blocks. Folding is computed from the text itself.
 class FoldingEdit : public QPlainTextEdit
@@ -18,10 +20,13 @@ class FoldingEdit : public QPlainTextEdit
 public:
     explicit FoldingEdit(QWidget *parent = nullptr);
 
-    // Call after every setPlainText(). With enable=false the gutter is hidden.
+    // Call after every setPlainText(). With enable=false folding is skipped.
     void resetFolds(bool enable);
     // Expands any collapsed block that hides the given line.
     void revealBlock(int block);
+    void setShowLineNumbers(bool show);
+    bool showLineNumbers() const { return m_showLineNumbers; }
+    void updateGutterWidth();
     // Smooth scrolling: position in pixels from the top, finer than the scroll bar's whole lines.
     // Used by KineticScroll; the text is drawn shifted by the part below one line.
     qreal scrollPixels() const;
@@ -52,13 +57,13 @@ protected:
     void mouseDoubleClickEvent(QMouseEvent *event) override;
     void leaveEvent(QEvent *event) override;
     void scrollContentsBy(int dx, int dy) override;
+    void keyPressEvent(QKeyEvent *event) override;
 
 private:
     class Gutter;
 
     void paintGutter(QPaintEvent *event);
     int gutterWidth() const;
-    void updateGutterWidth();
     void toggle(int startBlock);
     void applyVisibility();
     void computeFolds();
@@ -79,6 +84,7 @@ private:
     void paintMatches(QPainter &painter, bool current);
 
     Gutter *m_gutter;
+    bool m_showLineNumbers = true;
     bool m_enabled = false;
     QList<QPair<int, int>> m_matches;
     int m_currentMatch = -1;

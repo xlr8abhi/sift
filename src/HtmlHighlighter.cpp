@@ -5,12 +5,18 @@
 #include <QGuiApplication>
 #include <QPalette>
 #include <QSet>
+#include <QStringView>
 #include <QTextCharFormat>
 
 namespace {
 
 enum State { Text = 0, Comment = 1, InTag = 2, RawScript = 3, InDouble = 4, InSingle = 5, RawStyle = 6 };
 enum Kind { Other = 0, Script = 1, Style = 2 };
+
+// Max characters highlighted with dense tokenization per line/block.
+// Beyond this, unreadable minified blobs (e.g. hydration bundles, huge geoJSON strings)
+// are left unhighlighted so Qt QTextLayout doesn't choke on tens of thousands of format ranges.
+constexpr int kMaxTokenHighlightPerBlock = 3000;
 
 bool isNameChar(QChar c)
 {
@@ -40,14 +46,39 @@ void HtmlHighlighter::loadColors()
 {
     m_formats.clear();
     const SemanticColors c = ThemeManager::instance().colors();
+
+    auto makeFmt = [](const QColor &col, bool italic = false) {
+        QTextCharFormat format;
+        format.setForeground(col);
+        if (italic)
+            format.setFontItalic(true);
+        return format;
+    };
+
     m_tag = c.keyword;
+    m_fmtTag = makeFmt(c.keyword);
+
     m_attr = c.key;
+    m_fmtAttr = makeFmt(c.key);
+
     m_value = c.string;
+    m_fmtValue = makeFmt(c.string);
+
     m_doctype = c.orange;
+    m_fmtDoctype = makeFmt(c.orange);
+
     m_entity = c.number;
+    m_fmtEntity = makeFmt(c.number);
+
     m_accent = c.accent;
+    m_fmtAccent = makeFmt(c.accent);
+
     m_purple = c.purple;
+    m_fmtPurple = makeFmt(c.purple);
+
     m_dim = QGuiApplication::palette().color(QPalette::PlaceholderText);
+    m_fmtDim = makeFmt(m_dim);
+    m_fmtComment = makeFmt(m_dim, true);
 }
 
 void HtmlHighlighter::refreshColors()
@@ -64,28 +95,36 @@ void HtmlHighlighter::entities(const QString &text, int from, int to)
         while (j < to && (text.at(j).isLetterOrNumber() || text.at(j) == '#'))
             ++j;
         if (j < to && text.at(j) == ';' && j > i + 1)
-            setFormat(i, j - i + 1, m_entity);
+            setFormat(i, j - i + 1, m_fmtEntity);
         i = text.indexOf('&', i + 1);
     }
 }
 
 void HtmlHighlighter::highlightJs(const QString &t, int from, int to, int &sub)
 {
-    static const QSet<QString> keywords = {"var", "let", "const", "function", "return", "if", "else", "for", "while", "do",
-        "switch", "case", "break", "continue", "new", "delete", "typeof", "instanceof", "in", "of", "void", "throw", "try",
-        "catch", "finally", "class", "extends", "super", "import", "export", "default", "from", "as", "async", "await",
-        "yield", "static", "get", "set", "with", "debugger"};
-    static const QSet<QString> literals = {"true", "false", "null", "undefined", "this", "NaN", "Infinity"};
-    static const QSet<QString> beforeRegex = {"return", "typeof", "case", "in", "of", "delete", "void", "throw", "instanceof", "new", "else", "do"};
+    const int effectiveTo = qMin(to, from + kMaxTokenHighlightPerBlock);
 
-    QTextCharFormat comment;
-    comment.setForeground(m_dim);
-    comment.setFontItalic(true);
-    auto paint = [this](int start, int end, const QColor &color) { setFormat(start, end - start, fmt(color)); };
-    auto closes = [&](int at, QChar quote) {
-        // end index (exclusive) of a quoted run starting after `at`, stopping at `to`
+    static const QSet<QStringView> keywords = {
+        u"var", u"let", u"const", u"function", u"return", u"if", u"else", u"for", u"while", u"do",
+        u"switch", u"case", u"break", u"continue", u"new", u"delete", u"typeof", u"instanceof", u"in", u"of",
+        u"void", u"throw", u"try", u"catch", u"finally", u"class", u"extends", u"super", u"import", u"export",
+        u"default", u"from", u"as", u"async", u"await", u"yield", u"static", u"get", u"set", u"with", u"debugger"
+    };
+    static const QSet<QStringView> literals = {
+        u"true", u"false", u"null", u"undefined", u"this", u"NaN", u"Infinity"
+    };
+    static const QSet<QStringView> beforeRegex = {
+        u"return", u"typeof", u"case", u"in", u"of", u"delete", u"void", u"throw", u"instanceof", u"new", u"else", u"do"
+    };
+    static constexpr QLatin1StringView regexPreceders(";,(=:[!&|?{}+-*%<>~^");
+
+    auto paint = [this](int start, int end, const QTextCharFormat &f) {
+        setFormat(start, end - start, f);
+    };
+
+    auto closes = [&](int at, QChar quote, int limit) {
         int j = at;
-        while (j < to) {
+        while (j < limit) {
             if (t.at(j) == '\\') {
                 j += 2;
                 continue;
@@ -94,26 +133,28 @@ void HtmlHighlighter::highlightJs(const QString &t, int from, int to, int &sub)
                 return j + 1;
             ++j;
         }
-        return to;
+        return limit;
     };
 
     int i = from;
     QChar prev = ';'; // last significant character, decides between a regex and a division
-    while (i < to) {
+    while (i < effectiveTo) {
         if (sub == 1) {
             const int end = t.indexOf("*/", i);
             if (end < 0 || end + 2 > to) {
-                setFormat(i, to - i, comment);
+                setFormat(i, effectiveTo - i, m_fmtComment);
                 return;
             }
-            setFormat(i, end + 2 - i, comment);
+            const int highlightEnd = qMin(effectiveTo, end + 2);
+            setFormat(i, highlightEnd - i, m_fmtComment);
             i = end + 2;
             sub = 0;
             continue;
         }
         if (sub == 2) {
-            const int end = closes(i, '`');
-            paint(i, end, m_value);
+            const int end = closes(i, '`', to);
+            const int highlightEnd = qMin(effectiveTo, end);
+            paint(i, highlightEnd, m_fmtValue);
             if (end <= to && end > i && t.at(end - 1) == '`' && !(end - 2 >= i && t.at(end - 2) == '\\')) {
                 sub = 0;
                 prev = '0';
@@ -123,52 +164,62 @@ void HtmlHighlighter::highlightJs(const QString &t, int from, int to, int &sub)
         }
 
         const QChar c = t.at(i);
-        const QChar next = i + 1 < to ? t.at(i + 1) : QChar();
+        const QChar next = i + 1 < effectiveTo ? t.at(i + 1) : QChar();
         if (c.isSpace()) {
             ++i;
         } else if (c == '/' && next == '/') {
-            setFormat(i, to - i, comment);
+            setFormat(i, effectiveTo - i, m_fmtComment);
             return;
         } else if (c == '/' && next == '*') {
             sub = 1;
+            const int end = t.indexOf("*/", i + 2);
+            if (end < 0 || end + 2 > to) {
+                setFormat(i, effectiveTo - i, m_fmtComment);
+                return;
+            }
+            const int highlightEnd = qMin(effectiveTo, end + 2);
+            setFormat(i, highlightEnd - i, m_fmtComment);
+            i = end + 2;
+            sub = 0;
         } else if (c == '"' || c == '\'') {
-            const int end = closes(i + 1, c);
-            paint(i, end, m_value);
+            const int end = closes(i + 1, c, to);
+            const int highlightEnd = qMin(effectiveTo, end);
+            paint(i, highlightEnd, m_fmtValue);
             i = end;
             prev = '0';
         } else if (c == '`') {
-            paint(i, i + 1, m_value);
+            paint(i, i + 1, m_fmtValue);
             ++i;
             sub = 2;
         } else if (c.isDigit() || (c == '.' && next.isDigit())) {
             int j = i + 1;
-            while (j < to && (t.at(j).isLetterOrNumber() || t.at(j) == '.' || t.at(j) == '_'))
+            while (j < effectiveTo && (t.at(j).isLetterOrNumber() || t.at(j) == '.' || t.at(j) == '_'))
                 ++j;
-            paint(i, j, m_entity);
+            paint(i, j, m_fmtEntity);
             i = j;
             prev = '0';
         } else if (c.isLetter() || c == '_' || c == '$') {
             int j = i + 1;
-            while (j < to && (t.at(j).isLetterOrNumber() || t.at(j) == '_' || t.at(j) == '$'))
+            while (j < effectiveTo && (t.at(j).isLetterOrNumber() || t.at(j) == '_' || t.at(j) == '$'))
                 ++j;
-            const QString word = t.mid(i, j - i);
+            const QStringView word = QStringView(t).mid(i, j - i);
             int k = j;
-            while (k < to && t.at(k) == ' ')
+            while (k < effectiveTo && t.at(k) == ' ')
                 ++k;
             if (keywords.contains(word))
-                paint(i, j, m_tag);
+                paint(i, j, m_fmtTag);
             else if (literals.contains(word))
-                paint(i, j, m_doctype);
-            else if (k < to && t.at(k) == '(')
-                paint(i, j, m_accent);
+                paint(i, j, m_fmtDoctype);
+            else if (k < effectiveTo && t.at(k) == '(')
+                paint(i, j, m_fmtAccent);
             prev = beforeRegex.contains(word) ? ';' : 'a';
             i = j;
-        } else if (c == '/' && QString(";,(=:[!&|?{}+-*%<>~^").contains(prev)) {
+        } else if (c == '/' && regexPreceders.contains(prev)) {
             // regex literal: up to the closing slash that is not escaped or inside [...]
             int j = i + 1;
             bool inClass = false;
             bool found = false;
-            while (j < to) {
+            while (j < effectiveTo) {
                 const QChar d = t.at(j);
                 if (d == '\\') {
                     j += 2;
@@ -186,9 +237,9 @@ void HtmlHighlighter::highlightJs(const QString &t, int from, int to, int &sub)
             }
             if (found) {
                 ++j;
-                while (j < to && t.at(j).isLetter())
+                while (j < effectiveTo && t.at(j).isLetter())
                     ++j;
-                paint(i, j, m_purple);
+                paint(i, j, m_fmtPurple);
                 i = j;
                 prev = '0';
             } else {
@@ -204,11 +255,10 @@ void HtmlHighlighter::highlightJs(const QString &t, int from, int to, int &sub)
 
 void HtmlHighlighter::highlightCss(const QString &t, int from, int to, int &sub)
 {
+    const int effectiveTo = qMin(to, from + kMaxTokenHighlightPerBlock);
+
     bool comment = sub & 1;
     int depth = sub >> 1;
-    QTextCharFormat commentFormat;
-    commentFormat.setForeground(m_dim);
-    commentFormat.setFontItalic(true);
 
     // colours the value part of a declaration
     auto value = [&](int start, int end) {
@@ -218,25 +268,25 @@ void HtmlHighlighter::highlightCss(const QString &t, int from, int to, int &sub)
             if (c == '"' || c == '\'') {
                 int j = t.indexOf(c, i + 1);
                 j = (j < 0 || j >= end) ? end : j + 1;
-                setFormat(i, j - i, fmt(m_value));
+                setFormat(i, j - i, m_fmtValue);
                 i = j;
             } else if (c == '#' || c.isDigit() || ((c == '.' || c == '-') && i + 1 < end && t.at(i + 1).isDigit())) {
                 int j = i + 1;
                 while (j < end && (t.at(j).isLetterOrNumber() || t.at(j) == '.' || t.at(j) == '%'))
                     ++j;
-                setFormat(i, j - i, fmt(m_entity));
+                setFormat(i, j - i, m_fmtEntity);
                 i = j;
             } else if (c == '!') {
                 int j = i + 1;
                 while (j < end && t.at(j).isLetter())
                     ++j;
-                setFormat(i, j - i, fmt(m_doctype));
+                setFormat(i, j - i, m_fmtDoctype);
                 i = j;
             } else if (c.isLetter() || c == '-') {
                 int j = i + 1;
                 while (j < end && (t.at(j).isLetterOrNumber() || t.at(j) == '-'))
                     ++j;
-                setFormat(i, j - i, j < end && t.at(j) == '(' ? m_accent : m_value);
+                setFormat(i, j - i, j < end && t.at(j) == '(' ? m_fmtAccent : m_fmtValue);
                 i = j;
             } else {
                 ++i;
@@ -245,26 +295,28 @@ void HtmlHighlighter::highlightCss(const QString &t, int from, int to, int &sub)
     };
 
     int i = from;
-    while (i < to) {
+    while (i < effectiveTo) {
         if (comment) {
             const int end = t.indexOf("*/", i);
             if (end < 0 || end + 2 > to) {
-                setFormat(i, to - i, commentFormat);
-                i = to;
-                break;
+                setFormat(i, effectiveTo - i, m_fmtComment);
+                return;
             }
-            setFormat(i, end + 2 - i, commentFormat);
+            const int highlightEnd = qMin(effectiveTo, end + 2);
+            setFormat(i, highlightEnd - i, m_fmtComment);
             i = end + 2;
             comment = false;
             continue;
         }
+
         const QChar c = t.at(i);
         if (c.isSpace()) {
             ++i;
-        } else if (c == '/' && i + 1 < to && t.at(i + 1) == '*') {
+        } else if (c == '/' && i + 1 < effectiveTo && t.at(i + 1) == '*') {
             comment = true;
+            i += 2;
         } else if (c == '{' || c == '}' || c == ';') {
-            setFormat(i, 1, fmt(m_dim));
+            setFormat(i, 1, m_fmtDim);
             if (c == '{')
                 depth = qMin(depth + 1, 60);
             else if (c == '}')
@@ -273,34 +325,34 @@ void HtmlHighlighter::highlightCss(const QString &t, int from, int to, int &sub)
         } else {
             // one segment: up to { } ; or a comment, skipping quoted text
             int j = i;
-            while (j < to) {
+            while (j < effectiveTo) {
                 const QChar d = t.at(j);
                 if (d == '"' || d == '\'') {
                     const int q = t.indexOf(d, j + 1);
-                    j = (q < 0 || q >= to) ? to : q + 1;
+                    j = (q < 0 || q >= effectiveTo) ? effectiveTo : q + 1;
                     continue;
                 }
-                if (d == '{' || d == '}' || d == ';' || (d == '/' && j + 1 < to && t.at(j + 1) == '*'))
+                if (d == '{' || d == '}' || d == ';' || (d == '/' && j + 1 < effectiveTo && t.at(j + 1) == '*'))
                     break;
                 ++j;
             }
-            const QChar term = j < to ? t.at(j) : QChar();
+            const QChar term = j < effectiveTo ? t.at(j) : QChar();
             const QString segment = t.mid(i, j - i);
             if (c == '@') {
                 int k = i + 1;
                 while (k < j && (t.at(k).isLetterOrNumber() || t.at(k) == '-'))
                     ++k;
-                setFormat(i, k - i, fmt(m_tag));
+                setFormat(i, k - i, m_fmtTag);
                 value(k, j);
             } else if (term == '{' || (term.isNull() && (depth == 0 || !segment.contains(':')))) {
-                setFormat(i, j - i, fmt(m_accent));
+                setFormat(i, j - i, m_fmtAccent);
             } else {
                 const int colon = segment.indexOf(':');
                 if (colon < 0) {
-                    setFormat(i, j - i, fmt(m_attr));
+                    setFormat(i, j - i, m_fmtAttr);
                 } else {
-                    setFormat(i, colon, fmt(m_attr));
-                    setFormat(i + colon, 1, fmt(m_dim));
+                    setFormat(i, colon, m_fmtAttr);
+                    setFormat(i + colon, 1, m_fmtDim);
                     value(i + colon + 1, j);
                 }
             }
@@ -319,18 +371,21 @@ void HtmlHighlighter::highlightBlock(const QString &text)
     const int n = text.size();
     int i = 0;
 
-    QTextCharFormat italicDim;
-    italicDim.setForeground(m_dim);
-    italicDim.setFontItalic(true);
+    // Per-line highlight clamp for massive minified markup lines
+    const int effectiveN = qMin(n, kMaxTokenHighlightPerBlock);
 
     while (i < n) {
         if (state == Comment) {
             const int end = text.indexOf("-->", i);
             if (end < 0) {
-                setFormat(i, n - i, italicDim);
+                const int highlightEnd = qMin(effectiveN, n);
+                if (i < highlightEnd)
+                    setFormat(i, highlightEnd - i, m_fmtComment);
                 i = n;
             } else {
-                setFormat(i, end + 3 - i, italicDim);
+                const int highlightEnd = qMin(effectiveN, end + 3);
+                if (i < highlightEnd)
+                    setFormat(i, highlightEnd - i, m_fmtComment);
                 i = end + 3;
                 state = Text;
             }
@@ -353,10 +408,14 @@ void HtmlHighlighter::highlightBlock(const QString &text)
             const QChar quote = state == InDouble ? '"' : '\'';
             const int end = text.indexOf(quote, i);
             if (end < 0) {
-                setFormat(i, n - i, m_value);
+                const int highlightEnd = qMin(effectiveN, n);
+                if (i < highlightEnd)
+                    setFormat(i, highlightEnd - i, m_fmtValue);
                 i = n;
             } else {
-                setFormat(i, end + 1 - i, m_value);
+                const int highlightEnd = qMin(effectiveN, end + 1);
+                if (i < highlightEnd)
+                    setFormat(i, highlightEnd - i, m_fmtValue);
                 i = end + 1;
                 state = InTag;
             }
@@ -365,22 +424,26 @@ void HtmlHighlighter::highlightBlock(const QString &text)
             if (ch.isSpace()) {
                 ++i;
             } else if (ch == '>') {
-                setFormat(i, 1, m_dim);
+                if (i < effectiveN)
+                    setFormat(i, 1, m_fmtDim);
                 ++i;
                 state = kind == Script ? RawScript : kind == Style ? RawStyle : Text;
                 kind = Other;
                 sub = 0;
             } else if (ch == '/' && i + 1 < n && text.at(i + 1) == '>') {
-                setFormat(i, 2, m_dim);
+                if (i < effectiveN)
+                    setFormat(i, 2, m_fmtDim);
                 i += 2;
                 state = Text;
                 kind = Other;
             } else if (ch == '"' || ch == '\'') {
                 state = ch == '"' ? InDouble : InSingle;
-                setFormat(i, 1, m_value);
+                if (i < effectiveN)
+                    setFormat(i, 1, m_fmtValue);
                 ++i;
             } else if (ch == '=') {
-                setFormat(i, 1, m_dim);
+                if (i < effectiveN)
+                    setFormat(i, 1, m_fmtDim);
                 ++i;
                 while (i < n && text.at(i).isSpace())
                     ++i;
@@ -388,7 +451,10 @@ void HtmlHighlighter::highlightBlock(const QString &text)
                     int j = i;
                     while (j < n && !text.at(j).isSpace() && text.at(j) != '>')
                         ++j;
-                    setFormat(i, j - i, m_value);
+                    if (i < effectiveN) {
+                        const int highlightEnd = qMin(effectiveN, j);
+                        setFormat(i, highlightEnd - i, m_fmtValue);
+                    }
                     i = j;
                 }
             } else {
@@ -398,33 +464,45 @@ void HtmlHighlighter::highlightBlock(const QString &text)
                     ++j;
                 if (j == i)
                     ++j;
-                setFormat(i, j - i, m_attr);
+                if (i < effectiveN) {
+                    const int highlightEnd = qMin(effectiveN, j);
+                    setFormat(i, highlightEnd - i, m_fmtAttr);
+                }
                 i = j;
             }
         } else { // Text
             const int lt = text.indexOf('<', i);
             if (lt < 0) {
-                entities(text, i, n);
+                if (i < effectiveN)
+                    entities(text, i, effectiveN);
                 i = n;
                 continue;
             }
-            entities(text, i, lt);
+            if (i < effectiveN)
+                entities(text, i, qMin(effectiveN, lt));
             i = lt;
 
             if (text.mid(i, 4) == "<!--") {
                 const int end = text.indexOf("-->", i + 4);
                 if (end < 0) {
-                    setFormat(i, n - i, italicDim);
+                    const int highlightEnd = qMin(effectiveN, n);
+                    if (i < highlightEnd)
+                        setFormat(i, highlightEnd - i, m_fmtComment);
                     i = n;
                     state = Comment;
                 } else {
-                    setFormat(i, end + 3 - i, italicDim);
+                    const int highlightEnd = qMin(effectiveN, end + 3);
+                    if (i < highlightEnd)
+                        setFormat(i, highlightEnd - i, m_fmtComment);
                     i = end + 3;
                 }
             } else if (i + 1 < n && (text.at(i + 1) == '!' || text.at(i + 1) == '?')) {
                 const int end = text.indexOf('>', i);
                 const int stop = end < 0 ? n : end + 1;
-                setFormat(i, stop - i, m_doctype);
+                if (i < effectiveN) {
+                    const int highlightEnd = qMin(effectiveN, stop);
+                    setFormat(i, highlightEnd - i, m_fmtDoctype);
+                }
                 i = stop;
             } else if (i + 1 < n && (text.at(i + 1).isLetter() || text.at(i + 1) == '/')) {
                 const bool closing = text.at(i + 1) == '/';
@@ -432,8 +510,14 @@ void HtmlHighlighter::highlightBlock(const QString &text)
                 int j = nameStart;
                 while (j < n && isNameChar(text.at(j)))
                     ++j;
-                setFormat(i, nameStart - i, m_dim);
-                setFormat(nameStart, j - nameStart, m_tag);
+                if (i < effectiveN) {
+                    const int highlightTagEnd = qMin(effectiveN, nameStart);
+                    setFormat(i, highlightTagEnd - i, m_fmtDim);
+                    if (nameStart < effectiveN) {
+                        const int highlightNameEnd = qMin(effectiveN, j);
+                        setFormat(nameStart, highlightNameEnd - nameStart, m_fmtTag);
+                    }
+                }
                 const QString name = text.mid(nameStart, j - nameStart).toLower();
                 kind = closing ? Other : name == "script" ? Script : name == "style" ? Style : Other;
                 state = InTag;

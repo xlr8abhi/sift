@@ -9,6 +9,7 @@
 #include <QPointer>
 #include <QTextCursor>
 #include <QSet>
+#include <QTimer>
 #include <QUrl>
 #include <QWidget>
 
@@ -146,6 +147,7 @@ private:
     QTextBrowser *m_render;
     QUrl m_renderBase;
     int m_renderGeneration = 0;
+    int m_prettyGeneration = 0;
     QSet<QUrl> m_renderRequested;
     QList<QNetworkReply *> m_renderImages;
     QPlainTextEdit *m_raw;
@@ -161,4 +163,6 @@ private:
     bool m_wrap = false;
     bool m_sideBySide = false;
     bool m_resetSizes = false;
+
+    QString m_rawResponse;
 };

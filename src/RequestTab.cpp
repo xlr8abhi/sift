@@ -5,6 +5,7 @@
 #include "FoldingEdit.h"
 #include "HeadersPane.h"
 #include "HtmlHighlighter.h"
+#include "HtmlFormat.h"
 #include <QSyntaxHighlighter>
 #include <QTextBrowser>
 #include <QRegularExpression>
@@ -53,6 +54,7 @@
 #include <QStackedWidget>
 #include <QDateTime>
 #include <QTabBar>
+#include <QThreadPool>
 #include <QTimer>
 #include <QTabWidget>
 #include <QTextDocument>
@@ -61,11 +63,52 @@
 #include <QUrl>
 #include <QUrlQuery>
 #include <QVBoxLayout>
+#include <zlib.h>
 
 namespace {
 
 constexpr int kMaxMatches = 5000;
-constexpr qint64 kMaxHighlightBytes = 2 * 1024 * 1024;
+constexpr qint64 kMaxHighlightBytes = 10 * 1024 * 1024;
+
+QByteArray decompressIfNeeded(const QByteArray &data, const QByteArray &encoding)
+{
+    if (data.size() < 2)
+        return data;
+
+    const auto *src = reinterpret_cast<const unsigned char *>(data.constData());
+    const bool isGzip = (src[0] == 0x1f && src[1] == 0x8b);
+    const bool isDeflate = encoding.contains("deflate") || (!isGzip && encoding.contains("gzip"));
+
+    if (!isGzip && !isDeflate)
+        return data;
+
+    z_stream strm;
+    memset(&strm, 0, sizeof(strm));
+    // 32 + MAX_WBITS enables automatic detection and decoding of both gzip and zlib/deflate
+    if (inflateInit2(&strm, 32 + MAX_WBITS) != Z_OK)
+        return data;
+
+    strm.next_in = const_cast<Bytef *>(src);
+    strm.avail_in = data.size();
+
+    QByteArray out;
+    char buffer[65536];
+    int ret;
+    do {
+        strm.next_out = reinterpret_cast<Bytef *>(buffer);
+        strm.avail_out = sizeof(buffer);
+        ret = inflate(&strm, Z_NO_FLUSH);
+        if (ret == Z_NEED_DICT || ret == Z_DATA_ERROR || ret == Z_MEM_ERROR) {
+            inflateEnd(&strm);
+            return data;
+        }
+        const int have = sizeof(buffer) - strm.avail_out;
+        out.append(buffer, have);
+    } while (ret != Z_STREAM_END && strm.avail_out == 0);
+
+    inflateEnd(&strm);
+    return ret == Z_STREAM_END ? out : data;
+}
 
 const QStringList kBodyTypes = {"none", "json", "form", "raw"};
 
@@ -516,6 +559,7 @@ void setupViewer(QPlainTextEdit *edit)
     edit->setReadOnly(true);
     edit->setLineWrapMode(QPlainTextEdit::NoWrap);
     edit->setFont(AppFont::mono());
+    static_cast<FoldingEdit *>(edit)->updateGutterWidth();
 }
 
 // Qt repaints only the rectangles it computes for the old and new highlights, and for matches inside a
@@ -531,6 +575,52 @@ QPlainTextEdit *makeViewer()
     auto *edit = new FoldingEdit;
     setupViewer(edit);
     return edit;
+}
+
+QString chunkLongLines(const QString &text, int maxLineLen = 2000)
+{
+    if (text.size() <= maxLineLen)
+        return text;
+
+    bool needsChunking = false;
+    int col = 0;
+    for (int i = 0; i < text.size(); ++i) {
+        if (text.at(i) == QLatin1Char('\n')) {
+            col = 0;
+        } else {
+            ++col;
+            if (col > maxLineLen) {
+                needsChunking = true;
+                break;
+            }
+        }
+    }
+
+    if (!needsChunking)
+        return text;
+
+    QString out;
+    out.reserve(text.size() + (text.size() / maxLineLen) + 32);
+
+    col = 0;
+    for (int i = 0; i < text.size(); ++i) {
+        const QChar c = text.at(i);
+        out.append(c);
+        if (c == QLatin1Char('\n')) {
+            col = 0;
+        } else {
+            ++col;
+            if (col >= maxLineLen) {
+                if (c == QLatin1Char(',') || c == QLatin1Char(';') || c == QLatin1Char(' ') ||
+                    c == QLatin1Char('}') || c == QLatin1Char(']') || c == QLatin1Char('>') ||
+                    col >= maxLineLen + 200) {
+                    out.append(QLatin1Char('\n'));
+                    col = 0;
+                }
+            }
+        }
+    }
+    return out;
 }
 
 QJsonArray rowsToJson(const QList<KeyValueTable::Row> &rows)
@@ -626,8 +716,9 @@ RequestTab::RequestTab(QWidget *parent)
     m_raw = makeViewer();
     // one highlighter per document at a time: the HTML one stays detached until needed (Raw is never coloured)
     m_htmlPretty->setDocument(nullptr);
-    m_raw->setLineWrapMode(QPlainTextEdit::WidgetWidth);
+    m_raw->setLineWrapMode(m_wrap ? QPlainTextEdit::WidgetWidth : QPlainTextEdit::NoWrap);
     m_headers = makeViewer();
+    static_cast<FoldingEdit *>(m_headers)->setShowLineNumbers(false);
     m_headersHl = new HeaderHighlighter(m_headers->document());
     for (QPlainTextEdit *viewer : {static_cast<QPlainTextEdit *>(m_pretty), m_raw, m_headers}) {
         viewer->viewport()->installEventFilter(this);
@@ -991,7 +1082,7 @@ void RequestTab::setWrap(bool on)
     const auto mode = on ? QPlainTextEdit::WidgetWidth : QPlainTextEdit::NoWrap;
     m_pretty->setLineWrapMode(mode);
     m_headers->setLineWrapMode(mode);
-    m_raw->setLineWrapMode(QPlainTextEdit::WidgetWidth);
+    m_raw->setLineWrapMode(mode);
 }
 
 void RequestTab::applySplitSizes()
@@ -1331,8 +1422,9 @@ void RequestTab::copyResponse()
 {
     QPlainTextEdit *edit = currentViewer();
     const QString text = m_tabs->currentWidget() == m_headersPane ? m_headersPane->rawText()
+                         : (edit == m_raw || !edit) && !m_rawResponse.isEmpty() ? m_rawResponse
                          : edit                                   ? edit->toPlainText()
-                                                                  : m_raw->toPlainText();
+                                                                  : !m_rawResponse.isEmpty() ? m_rawResponse : m_raw->toPlainText();
     if (text.isEmpty())
         return;
     QApplication::clipboard()->setText(text);
@@ -1468,8 +1560,14 @@ void RequestTab::send()
 
     const BuiltRequest built = buildRequest();
     QNetworkRequest request(built.url);
-    for (const auto &pair : built.headers)
+    for (const auto &pair : built.headers) {
+        // Let QNetworkAccessManager manage Accept-Encoding so it transparently decompresses
+        // responses (gzip/deflate). If passed manually, Qt disables auto-decompression and
+        // passes raw compressed binary to the response viewer.
+        if (pair.first.compare("Accept-Encoding", Qt::CaseInsensitive) == 0)
+            continue;
         request.setRawHeader(pair.first.toUtf8(), pair.second.toUtf8());
+    }
 
     m_timer.start();
     m_pending = requestJson();
@@ -1530,7 +1628,8 @@ void RequestTab::onFinished(QNetworkReply *reply)
     setSending(false);
 
     const QVariant statusAttr = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute);
-    const QByteArray body = reply->readAll();
+    const QByteArray rawBody = reply->readAll();
+    const QByteArray body = decompressIfNeeded(rawBody, reply->rawHeader("Content-Encoding"));
 
     m_headersPane->setHeaders(reply->rawHeaderPairs());
     static_cast<RequestTabWidget *>(m_tabs)->countBar()->setCount(2, reply->rawHeaderPairs().size(), tr("Headers"));
@@ -1551,6 +1650,7 @@ void RequestTab::onFinished(QNetworkReply *reply)
         m_pretty->setPlainText(message);
         m_pretty->resetFolds(false);
         m_raw->setPlainText(message);
+        static_cast<FoldingEdit *>(m_raw)->resetFolds(false);
         updatePathBar();
         updateSearch(false);
         emit completed(m_pending, 0, message, ms, body.size());
@@ -1563,7 +1663,12 @@ void RequestTab::onFinished(QNetworkReply *reply)
     if (reason.isEmpty())
         reason = statusPhrase(code); // HTTP/2 sends no reason phrase
     const BadgeKind kind = code >= 400 ? BadgeKind::Err : code >= 300 ? BadgeKind::Warn : BadgeKind::Ok;
-    setBadge(QString("%1 %2").arg(code).arg(reason).trimmed(), kind);
+
+    const bool oversized = body.size() > kMaxHighlightBytes;
+    if (oversized)
+        setBadge(QString("%1 %2  (plain text > %3)").arg(code).arg(reason).arg(formatSize(kMaxHighlightBytes)).trimmed(), kind);
+    else
+        setBadge(QString("%1 %2").arg(code).arg(reason).trimmed(), kind);
 
     const QString rawText = QString::fromUtf8(body);
 
@@ -1572,12 +1677,14 @@ void RequestTab::onFinished(QNetworkReply *reply)
     const bool isJson = parseError.error == QJsonParseError::NoError;
     const QString contentType = QString::fromUtf8(reply->header(QNetworkRequest::ContentTypeHeader).toByteArray()).toLower();
     const QString head = rawText.left(512).trimmed().toLower();
-    const bool isMarkup = !isJson && body.size() <= kMaxHighlightBytes
+    const bool isMarkup = !isJson && !oversized
         && (contentType.contains("html") || contentType.contains("xml") || head.startsWith('<'));
-    setHighlighting(isJson && body.size() <= kMaxHighlightBytes, isMarkup);
-    m_raw->setPlainText(rawText);
+    setHighlighting(isJson && !oversized, isMarkup);
+    m_rawResponse = rawText;
+    m_raw->setPlainText(chunkLongLines(rawText));
+    static_cast<FoldingEdit *>(m_raw)->resetFolds(false);
 
-    const bool renderable = body.size() <= kMaxHighlightBytes
+    const bool renderable = !oversized
         && (contentType.contains("html") || head.startsWith("<!doctype html") || head.startsWith("<html"));
     m_renderBase = reply->url();
     abortRenderImages();
@@ -1590,14 +1697,56 @@ void RequestTab::onFinished(QNetworkReply *reply)
     }
     m_tabs->setTabVisible(3, renderable);
 
+    const int generation = ++m_prettyGeneration;
+
     if (isJson) {
-        m_pretty->setPlainText(prettyJson(rawText, true));
-        m_pretty->resetFolds(true);
+        if (body.size() <= 64 * 1024) {
+            m_pretty->setPlainText(prettyJson(rawText, true, true));
+            m_pretty->resetFolds(true);
+        } else {
+            // For larger JSON, populate immediately with rawText so the view is instant,
+            // and format in a background worker thread (like Chrome DevTools formatter_worker).
+            m_pretty->setPlainText(rawText);
+            m_pretty->resetFolds(false);
+            QThreadPool::globalInstance()->start([this, rawText, generation]() {
+                const QString formatted = prettyJson(rawText, true, true);
+                QMetaObject::invokeMethod(this, [this, formatted, generation]() {
+                    if (generation != m_prettyGeneration)
+                        return;
+                    m_pretty->setPlainText(formatted);
+                    m_pretty->resetFolds(true);
+                    updatePathBar();
+                    updateSearch(false);
+                }, Qt::QueuedConnection);
+            });
+        }
         m_tabs->setCurrentIndex(0);
+    } else if (isMarkup) {
+        if (body.size() <= 64 * 1024) {
+            m_pretty->setPlainText(prettyHtml(rawText));
+            m_pretty->resetFolds(false);
+        } else {
+            // For larger HTML/XML, populate immediately with rawText,
+            // and format in a background worker so lines are short and scrolling never lags with wrap off.
+            m_pretty->setPlainText(rawText);
+            m_pretty->resetFolds(false);
+            QThreadPool::globalInstance()->start([this, rawText, generation]() {
+                const QString formatted = prettyHtml(rawText);
+                QMetaObject::invokeMethod(this, [this, formatted, generation]() {
+                    if (generation != m_prettyGeneration)
+                        return;
+                    m_pretty->setPlainText(formatted);
+                    m_pretty->resetFolds(false);
+                    updatePathBar();
+                    updateSearch(false);
+                }, Qt::QueuedConnection);
+            });
+        }
+        m_tabs->setCurrentIndex(0); // HTML / XML open on Pretty (formatted & coloured)
     } else {
-        m_pretty->setPlainText(rawText);
+        m_pretty->setPlainText(chunkLongLines(rawText));
         m_pretty->resetFolds(false);
-        m_tabs->setCurrentIndex(isMarkup ? 0 : 1); // HTML / XML open on Pretty (coloured), other text on Raw
+        m_tabs->setCurrentIndex(1); // other text on Raw
     }
     updatePathBar();
 

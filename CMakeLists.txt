@@ -10,6 +10,7 @@ if(NOT CMAKE_BUILD_TYPE)
 endif()
 
 find_package(Qt6 REQUIRED COMPONENTS Widgets Network)
+find_package(ZLIB REQUIRED)
 
 add_executable(sift
   src/main.cpp
@@ -40,6 +41,8 @@ add_executable(sift
   src/ResponseWidgets.cpp
   src/HtmlHighlighter.h
   src/HtmlHighlighter.cpp
+  src/HtmlFormat.h
+  src/HtmlFormat.cpp
   src/JsonFormat.h
   src/JsonFormat.cpp
   src/JsonHighlighter.h
@@ -56,7 +59,7 @@ add_executable(sift
   src/ThemePicker.cpp
 )
 
-target_link_libraries(sift PRIVATE Qt6::Widgets Qt6::Network)
+target_link_libraries(sift PRIVATE Qt6::Widgets Qt6::Network ZLIB::ZLIB)
 
 install(TARGETS sift RUNTIME DESTINATION bin)
 install(FILES data/sift.desktop DESTINATION share/applications)

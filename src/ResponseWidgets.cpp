@@ -12,7 +12,9 @@
 #include <QPainter>
 #include <QPainterPath>
 #include <QPointer>
+#include <QSettings>
 #include <QTimer>
+#include <cmath>
 
 IconButton::IconButton(Kind kind, QWidget *parent)
     : QAbstractButton(parent)
@@ -165,6 +167,35 @@ constexpr qreal kStopSpeed = 20;   // px/s at which the glide ends
 constexpr qreal kMaxSpeed = 10000; // px/s
 constexpr qreal kTau = 0.7;        // seconds for the speed to fall to 1/e
 
+int g_scrollMultiplier = 0;
+
+int effectiveMultiplier()
+{
+    if (g_scrollMultiplier <= 0) {
+        QSettings settings(QSettings::IniFormat, QSettings::UserScope, "sift", "sift");
+        g_scrollMultiplier = qBound(1, settings.value("slippery_scroll", 1).toInt(), 7);
+    }
+    return g_scrollMultiplier;
+}
+
+}
+
+int KineticScroll::multiplier()
+{
+    return effectiveMultiplier();
+}
+
+void KineticScroll::setMultiplier(int factor)
+{
+    g_scrollMultiplier = qBound(1, factor, 7);
+    QSettings settings(QSettings::IniFormat, QSettings::UserScope, "sift", "sift");
+    settings.setValue("slippery_scroll", g_scrollMultiplier);
+}
+
+void KineticScroll::restoreSaved()
+{
+    QSettings settings(QSettings::IniFormat, QSettings::UserScope, "sift", "sift");
+    g_scrollMultiplier = qBound(1, settings.value("slippery_scroll", 1).toInt(), 7);
 }
 
 KineticScroll::KineticScroll(QAbstractScrollArea *area)
@@ -187,23 +218,39 @@ qreal KineticScroll::unitPx() const
     return qobject_cast<QPlainTextEdit *>(m_area) && !m_edit ? qMax(1, m_area->fontMetrics().lineSpacing()) : 1;
 }
 
-qreal KineticScroll::position() const
+qreal KineticScroll::positionX() const
+{
+    return m_area->horizontalScrollBar()->value();
+}
+
+qreal KineticScroll::positionY() const
 {
     return m_edit ? m_edit->scrollPixels() : m_area->verticalScrollBar()->value() * unitPx();
 }
 
-qreal KineticScroll::limit() const
+qreal KineticScroll::limitX() const
+{
+    return m_area->horizontalScrollBar()->maximum();
+}
+
+qreal KineticScroll::limitY() const
 {
     return m_edit ? m_edit->maxScrollPixels() : m_area->verticalScrollBar()->maximum() * unitPx();
 }
 
-void KineticScroll::moveTo(qreal pixels)
+void KineticScroll::moveTo(qreal pixelsX, qreal pixelsY)
 {
-    pixels = qBound<qreal>(0, pixels, limit());
-    if (m_edit)
-        m_edit->setScrollPixels(pixels);
-    else
-        m_area->verticalScrollBar()->setValue(qRound(pixels / unitPx()));
+    if (limitX() > 0) {
+        pixelsX = qBound<qreal>(0, pixelsX, limitX());
+        m_area->horizontalScrollBar()->setValue(qRound(pixelsX));
+    }
+    if (limitY() > 0 || m_edit) {
+        pixelsY = qBound<qreal>(0, pixelsY, limitY());
+        if (m_edit)
+            m_edit->setScrollPixels(pixelsY);
+        else
+            m_area->verticalScrollBar()->setValue(qRound(pixelsY / unitPx()));
+    }
 }
 
 bool KineticScroll::eventFilter(QObject *watched, QEvent *event)
@@ -212,6 +259,11 @@ bool KineticScroll::eventFilter(QObject *watched, QEvent *event)
         return QObject::eventFilter(watched, event);
     if (event->type() == QEvent::Wheel)
         return wheel(static_cast<QWheelEvent *>(event));
+    if (event->type() == QEvent::MouseButtonPress) {
+        m_frame.stop();
+        m_velocityX = 0;
+        m_velocityY = 0;
+    }
     return false;
 }
 
@@ -222,27 +274,56 @@ bool KineticScroll::wheel(QWheelEvent *event)
     if (event->phase() == Qt::ScrollMomentum)
         return true; // the platform already glides (macOS); do not add ours on top
 
-    // Touchpads report pixel deltas, or small angle deltas; a mouse wheel notch is 120
     const QPoint pixel = event->pixelDelta();
-    const int angle = event->angleDelta().y();
-    const bool touchpad = !pixel.isNull() || (angle != 0 && qAbs(angle) < 120);
-    if (!touchpad)
+    const QPoint angle = event->angleDelta();
+
+    const bool hasPixel = !pixel.isNull();
+    const bool hasAngle = !angle.isNull();
+    if (!hasPixel && !hasAngle)
         return false;
-    const qreal dy = !pixel.isNull() ? pixel.y() : angle / 120.0 * 45;
-    const qreal dx = !pixel.isNull() ? pixel.x() : event->angleDelta().x() / 120.0 * 40;
-    if (qAbs(dx) > qAbs(dy))
-        return false; // sideways: the view handles it
+
+    qreal dx = 0;
+    qreal dy = 0;
+    if (hasPixel) {
+        dx = pixel.x();
+        dy = pixel.y();
+    } else {
+        dx = angle.x() / 120.0 * 45.0;
+        dy = angle.y() / 120.0 * 45.0;
+    }
+
+    if (qFuzzyIsNull(dx) && qFuzzyIsNull(dy))
+        return false;
+
+    const bool canScrollX = limitX() > 0 && !qFuzzyIsNull(dx);
+    const bool canScrollY = limitY() > 0 && !qFuzzyIsNull(dy);
+    if (!canScrollX && !canScrollY)
+        return false;
 
     m_frame.stop();
 
-    const qreal move = -dy; // wheel up = content moves down = smaller position
+    const qreal moveX = -dx; // wheel right = content moves left = larger position
+    const qreal moveY = -dy; // wheel down = content moves up = larger position
     const qreal dt = m_last.isValid() ? qMax<qreal>(4, m_last.nsecsElapsed() / 1e6) : 16;
     const bool fresh = !m_last.isValid() || m_last.elapsed() > 120;
-    const qreal instant = move / dt * 1000.0;
-    m_velocity = fresh ? 0 : m_velocity * 0.55 + instant * 0.45;
+
+    if (canScrollX) {
+        const qreal instantX = moveX / dt * 1000.0;
+        m_velocityX = fresh ? instantX * 0.4 : m_velocityX * 0.55 + instantX * 0.45;
+    } else {
+        m_velocityX = 0;
+    }
+
+    if (canScrollY) {
+        const qreal instantY = moveY / dt * 1000.0;
+        m_velocityY = fresh ? instantY * 0.4 : m_velocityY * 0.55 + instantY * 0.45;
+    } else {
+        m_velocityY = 0;
+    }
+
     m_last.restart();
 
-    moveTo(position() + move);
+    moveTo(positionX() + (canScrollX ? moveX : 0), positionY() + (canScrollY ? moveY : 0));
     m_idle.start();
     event->accept();
     return true;
@@ -250,11 +331,20 @@ bool KineticScroll::wheel(QWheelEvent *event)
 
 void KineticScroll::startGlide()
 {
-    m_velocity = qBound(-kMaxSpeed, m_velocity, kMaxSpeed);
-    if (qAbs(m_velocity) < kStartSpeed) {
-        m_velocity = 0; // slow stop: it stays exactly where it is
-        return;
-    }
+    const int mult = effectiveMultiplier();
+    const qreal maxSpeed = kMaxSpeed + (mult - 1) * 2000.0;
+    m_velocityX = qBound(-maxSpeed, m_velocityX, maxSpeed);
+    m_velocityY = qBound(-maxSpeed, m_velocityY, maxSpeed);
+
+    const qreal startSpeed = qMax(40.0, kStartSpeed / std::sqrt(static_cast<qreal>(mult)));
+    if (qAbs(m_velocityX) < startSpeed)
+        m_velocityX = 0;
+    if (qAbs(m_velocityY) < startSpeed)
+        m_velocityY = 0;
+
+    if (m_velocityX == 0 && m_velocityY == 0)
+        return; // slow stop: it stays exactly where it is
+
     m_clock.start();
     m_frame.start();
 }
@@ -262,12 +352,29 @@ void KineticScroll::startGlide()
 void KineticScroll::glide()
 {
     const qreal dt = qMin<qreal>(0.05, m_clock.restart() / 1000.0);
-    const qreal before = position();
-    moveTo(before + m_velocity * dt);
-    m_velocity *= qExp(-dt / kTau);
-    const bool wall = qFuzzyCompare(before + 1, position() + 1);
-    if (qAbs(m_velocity) < kStopSpeed || wall) {
+    const qreal beforeX = positionX();
+    const qreal beforeY = positionY();
+
+    const qreal nextX = beforeX + m_velocityX * dt;
+    const qreal nextY = beforeY + m_velocityY * dt;
+
+    moveTo(nextX, nextY);
+
+    const int mult = effectiveMultiplier();
+    const qreal tau = kTau * mult;
+    m_velocityX *= qExp(-dt / tau);
+    m_velocityY *= qExp(-dt / tau);
+
+    const bool wallX = (m_velocityX == 0) || qFuzzyCompare(beforeX + 1, positionX() + 1);
+    const bool wallY = (m_velocityY == 0) || qFuzzyCompare(beforeY + 1, positionY() + 1);
+
+    const qreal stopSpeed = qMax(5.0, kStopSpeed / mult);
+    if (qAbs(m_velocityX) < stopSpeed || wallX)
+        m_velocityX = 0;
+    if (qAbs(m_velocityY) < stopSpeed || wallY)
+        m_velocityY = 0;
+
+    if (m_velocityX == 0 && m_velocityY == 0) {
         m_frame.stop();
-        m_velocity = 0;
     }
 }

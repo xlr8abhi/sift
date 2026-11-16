@@ -2,6 +2,7 @@
 #include "DocTabBar.h"
 #include "HistoryList.h"
 #include "SettingsWidgets.h"
+#include "ResponseWidgets.h"
 #include "Style.h"
 
 #include "RequestTab.h"
@@ -377,6 +378,23 @@ MainWindow::MainWindow(QWidget *parent)
     layoutBody->addLayout(row(tr("Wrap long lines"), m_wrapSwitch));
     layoutBody->addWidget(note(tr("Alt+Z")));
 
+    // Scrolling
+    section(tr("SCROLLING"));
+    auto *scrollBody = body();
+    auto *slipperyLabel = new QLabel(tr("Slippery scrolling"));
+    slipperyLabel->setObjectName("fieldLabel");
+    auto *slipperyBar = new Segmented({tr("1x"), tr("2x"), tr("3x"), tr("4x"), tr("5x"), tr("6x"), tr("7x")});
+    slipperyBar->setCurrent(KineticScroll::multiplier() - 1);
+    connect(slipperyBar, &Segmented::activated, this, [](int index) {
+        KineticScroll::setMultiplier(index + 1);
+    });
+    auto *slipperyGroup = new QVBoxLayout;
+    slipperyGroup->setSpacing(6);
+    slipperyGroup->addWidget(slipperyLabel);
+    slipperyGroup->addWidget(slipperyBar);
+    scrollBody->addLayout(slipperyGroup);
+    scrollBody->addWidget(note(tr("Momentum glide for touchpads and wheels (1x = standard, 7x = maximum slide).")));
+
     // Data
     section(tr("DATA"));
     auto *dataBody = body();
@@ -405,6 +423,11 @@ MainWindow::MainWindow(QWidget *parent)
         showSize();
     });
     helpBody->addWidget(resetButton, 0, Qt::AlignLeft);
+    auto *resetScrollButton = link(tr("Reset scrolling to default (1x)"), "quietLink", [slipperyBar] {
+        KineticScroll::setMultiplier(1);
+        slipperyBar->setCurrent(0);
+    });
+    helpBody->addWidget(resetScrollButton, 0, Qt::AlignLeft);
 
     connect(&ThemeManager::instance(), &ThemeManager::changed, m_themeRow, qOverload<>(&QWidget::update));
 

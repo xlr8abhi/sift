@@ -40,5 +40,14 @@ private:
     QColor m_dim;
     QColor m_accent;
     QColor m_purple;
+    QTextCharFormat m_fmtTag;
+    QTextCharFormat m_fmtAttr;
+    QTextCharFormat m_fmtValue;
+    QTextCharFormat m_fmtDoctype;
+    QTextCharFormat m_fmtEntity;
+    QTextCharFormat m_fmtDim;
+    QTextCharFormat m_fmtAccent;
+    QTextCharFormat m_fmtPurple;
+    QTextCharFormat m_fmtComment;
     QHash<QRgb, QTextCharFormat> m_formats;
 };

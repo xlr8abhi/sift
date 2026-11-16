@@ -15,12 +15,14 @@ bool hex4(const QString &text, int pos, uint &value)
 
 }
 
-QString prettyJson(const QString &text, bool decodeUnicode)
+QString prettyJson(const QString &text, bool decodeUnicode, bool skipValidation)
 {
-    QJsonParseError error;
-    QJsonDocument::fromJson(text.toUtf8(), &error);
-    if (error.error != QJsonParseError::NoError)
-        return text;
+    if (!skipValidation) {
+        QJsonParseError error;
+        QJsonDocument::fromJson(text.toUtf8(), &error);
+        if (error.error != QJsonParseError::NoError)
+            return text;
+    }
 
     QString out;
     out.reserve(text.size() * 2);

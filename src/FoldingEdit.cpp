@@ -6,6 +6,7 @@
 #include <QJsonDocument>
 #include <QRegularExpression>
 #include <QMouseEvent>
+#include <QKeyEvent>
 #include <QPen>
 #include <QPainter>
 #include <QPainterPath>
@@ -92,24 +93,35 @@ FoldingEdit::FoldingEdit(QWidget *parent)
         else
             m_gutter->update(0, rect.y(), m_gutter->width(), rect.height());
     });
+    updateGutterWidth();
+}
+
+void FoldingEdit::setShowLineNumbers(bool show)
+{
+    m_showLineNumbers = show;
+    updateGutterWidth();
+    m_gutter->update();
 }
 
 int FoldingEdit::gutterWidth() const
 {
-    if (!m_enabled)
+    if (!m_showLineNumbers)
         return 0;
     const QFontMetrics fm(font());
-    const int digits = QString::number(qMax(1, blockCount())).size();
-    return 8 + fm.horizontalAdvance(QLatin1Char('9')) * digits + 6 + fm.height() + 4;
+    const int digits = qMax(2, QString::number(qMax(1, blockCount())).size());
+    const int foldSpace = m_enabled ? (fm.height() + 6) : 0;
+    return 10 + fm.horizontalAdvance(QLatin1Char('9')) * digits + foldSpace + 8;
 }
 
 void FoldingEdit::updateGutterWidth()
 {
     const int w = gutterWidth();
-    setViewportMargins(w, 0, 0, 0);
-    m_gutter->setVisible(w > 0);
     const QRect cr = contentsRect();
-    m_gutter->setGeometry(QRect(cr.left(), cr.top(), w, cr.height()));
+    if (m_gutter->width() != w || m_gutter->height() != cr.height()) {
+        setViewportMargins(w, 0, 0, 0);
+        m_gutter->setVisible(w > 0);
+        m_gutter->setGeometry(QRect(cr.left(), cr.top(), w, cr.height()));
+    }
 }
 
 void FoldingEdit::changeEvent(QEvent *event)
@@ -336,7 +348,7 @@ void FoldingEdit::paintGutter(QPaintEvent *event)
 
     QColor dim = palette().color(QPalette::PlaceholderText);
     const QFontMetrics fm(font());
-    const int numberRight = m_gutter->width() - fm.height() - 4 - 6;
+    const int numberRight = m_enabled ? (m_gutter->width() - fm.height() - 4 - 6) : (m_gutter->width() - 8);
 
     QTextBlock block = firstVisibleBlock();
     qreal top = blockBoundingGeometry(block).translated(origin()).top();
@@ -348,7 +360,7 @@ void FoldingEdit::paintGutter(QPaintEvent *event)
             painter.drawText(QRectF(0, top, numberRight, fm.height()), Qt::AlignRight | Qt::AlignVCenter,
                              QString::number(n + 1));
 
-            if (m_end.contains(n)) {
+            if (m_enabled && m_end.contains(n)) {
                 const bool collapsed = m_collapsed.contains(n);
                 const qreal size = fm.height() * 0.32;
                 const qreal cx = m_gutter->width() - fm.height() / 2.0 - 2;
@@ -541,7 +553,38 @@ void FoldingEdit::paintEvent(QPaintEvent *event)
                     selections.append(o);
                 }
             }
-            block.layout()->draw(&painter, offset, selections, QRectF(area));
+            if (lineWrapMode() == QPlainTextEdit::NoWrap && blockLength > 5000 && selections.isEmpty()) {
+                const QTextLine line = block.layout()->lineAt(0);
+                const QFontMetricsF fm(font());
+                const qreal charW = qMax<qreal>(1.0, fm.horizontalAdvance(QLatin1Char(' ')));
+                const qreal viewLeft = -offset.x();
+                const qreal viewRight = viewLeft + area.width();
+                const int startCol = qBound(0, int((viewLeft - 50) / charW), blockLength);
+                const int endCol = qBound(startCol, int((viewRight + 50) / charW), blockLength);
+                if (endCol > startCol) {
+                    const QString slice = block.text().mid(startCol, endCol - startCol);
+                    const qreal xPos = offset.x() + startCol * charW;
+                    const qreal yPos = offset.y() + line.y() + line.ascent();
+                    painter.setFont(font());
+                    painter.setPen(palette().color(QPalette::Text));
+                    painter.drawText(QPointF(xPos, yPos), slice);
+                }
+            } else if (block.layout()->lineCount() > 64 && selections.isEmpty()) {
+                QTextLayout *layout = block.layout();
+                const int lineCount = layout->lineCount();
+                const qreal lh = layout->lineAt(0).height();
+                const qreal relClipTop = area.top() - offset.y();
+                const qreal relClipBottom = area.bottom() - offset.y();
+                const int startLine = lh > 0 ? qBound(0, int(relClipTop / lh), lineCount - 1) : 0;
+                for (int i = startLine; i < lineCount; ++i) {
+                    const QTextLine line = layout->lineAt(i);
+                    if (!line.isValid() || line.y() > relClipBottom)
+                        break;
+                    line.draw(&painter, offset);
+                }
+            } else {
+                block.layout()->draw(&painter, offset, selections, QRectF(area));
+            }
         }
         offset.ry() += r.height();
         if (offset.y() > area.height())
@@ -920,4 +963,47 @@ void FoldingEdit::scrollContentsBy(int dx, int dy)
     QPlainTextEdit::scrollContentsBy(dx, dy);
     viewport()->update(); // repaint everything: the shifted drawing cannot reuse scrolled pixels
     m_gutter->update();
+}
+
+void FoldingEdit::keyPressEvent(QKeyEvent *event)
+{
+    const int key = event->key();
+    if (key == Qt::Key_Home || key == Qt::Key_End) {
+        const bool ctrl = event->modifiers() & Qt::ControlModifier;
+        const bool shift = event->modifiers() & Qt::ShiftModifier;
+        const QTextCursor::MoveMode mode = shift ? QTextCursor::KeepAnchor : QTextCursor::MoveAnchor;
+
+        QTextCursor cur = textCursor();
+        const QRect cr = cursorRect(cur);
+        const bool cursorVisible = (cr.bottom() >= 0 && cr.top() <= viewport()->height());
+        if (!cursorVisible && !shift) {
+            cur = cursorForPosition(QPoint(10, 10));
+        }
+
+        if (key == Qt::Key_Home) {
+            if (ctrl) {
+                cur.movePosition(QTextCursor::Start, mode);
+            } else {
+                const int prev = cur.position();
+                cur.movePosition(QTextCursor::StartOfLine, mode);
+                if (cur.position() == prev)
+                    cur.movePosition(QTextCursor::StartOfBlock, mode);
+            }
+        } else { // Key_End
+            if (ctrl) {
+                cur.movePosition(QTextCursor::End, mode);
+            } else {
+                const int prev = cur.position();
+                cur.movePosition(QTextCursor::EndOfLine, mode);
+                if (cur.position() == prev)
+                    cur.movePosition(QTextCursor::EndOfBlock, mode);
+            }
+        }
+        setTextCursor(cur);
+        ensureCursorVisible();
+        event->accept();
+        return;
+    }
+
+    QPlainTextEdit::keyPressEvent(event);
 }
