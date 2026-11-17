@@ -174,8 +174,23 @@ FoldingEdit::FoldingEdit(QWidget *parent)
     m_tipTimer.setSingleShot(true);
     m_tipTimer.setInterval(120); // Qt's default is 700 ms; closing is left untouched
     connect(&m_tipTimer, &QTimer::timeout, this, [this] {
-        if (m_hoverBlock >= 0)
-            QToolTip::showText(QCursor::pos(), m_hoverText, viewport());
+        if (m_hoverBlock >= 0 && !m_hoverText.isEmpty()) {
+            const QTextBlock block = document()->findBlockByNumber(m_hoverBlock);
+            if (block.isValid() && block.isVisible()) {
+                const QRectF blockGeom = blockBoundingGeometry(block).translated(origin());
+                const QPoint mouseLocal = viewport()->mapFromGlobal(QCursor::pos());
+                // Position sleekly above the hovered line so it never blocks the code below
+                QPoint globalTip;
+                if (blockGeom.top() >= 24) {
+                    globalTip = viewport()->mapToGlobal(QPoint(mouseLocal.x(), int(blockGeom.top()) - 22));
+                } else {
+                    globalTip = viewport()->mapToGlobal(QPoint(mouseLocal.x() + 16, int(blockGeom.bottom()) + 2));
+                }
+                QToolTip::showText(globalTip, m_hoverText, viewport(), blockGeom.toRect());
+            } else {
+                QToolTip::showText(QCursor::pos(), m_hoverText, viewport());
+            }
+        }
     });
     connect(verticalScrollBar(), &QScrollBar::valueChanged, this, [this] {
         clearHover();
@@ -765,16 +780,6 @@ void FoldingEdit::paintEvent(QPaintEvent *event)
         return;
     paintGuides(painter);
 
-    // Hovered key: a soft band across its line
-    if (m_hoverBlock >= 0 && (!showActive || m_hoverBlock != activeBlock)) {
-        const QTextBlock block = document()->findBlockByNumber(m_hoverBlock);
-        if (block.isValid() && block.isVisible()) {
-            const QRectF rect = blockBoundingGeometry(block).translated(origin());
-            QColor band = palette().color(QPalette::Text);
-            band.setAlpha(22);
-            painter.fillRect(QRectF(0, rect.top(), viewport()->width(), rect.height()), band);
-        }
-    }
 
     const QFontMetrics fm(font());
 
