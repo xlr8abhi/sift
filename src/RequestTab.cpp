@@ -1500,11 +1500,13 @@ void RequestTab::onParamsChanged()
         return;
     m_syncing = true;
     QUrl url(m_url->text().trimmed(), QUrl::TolerantMode);
-    QUrlQuery query;
-    for (const auto &pair : m_params->items())
-        query.addQueryItem(pair.first, pair.second);
-    url.setQuery(query);
-    m_url->setText(url.toString());
+    QStringList parts;
+    for (const auto &pair : m_params->items()) {
+        parts << QString::fromUtf8(QUrl::toPercentEncoding(pair.first)) + "="
+                    + QString::fromUtf8(QUrl::toPercentEncoding(pair.second));
+    }
+    url.setQuery(parts.isEmpty() ? QString() : parts.join('&'));
+    m_url->setText(url.toString(QUrl::FullyEncoded));
     m_syncing = false;
 }
 

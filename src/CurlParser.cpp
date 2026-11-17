@@ -333,10 +333,19 @@ CurlImport parseCurl(const QString &command)
     QJsonObject bodyObject;
     if (hasBody) {
         const QString trimmed = body.trimmed();
-        if (contentType.contains("json") || (contentType.isEmpty() && (trimmed.startsWith('{') || trimmed.startsWith('[')))) {
+        const bool isJsonShape = (trimmed.startsWith('{') && trimmed.endsWith('}'))
+                              || (trimmed.startsWith('[') && trimmed.endsWith(']'));
+
+        if (contentType.contains("json") || (contentType.isEmpty() && isJsonShape)) {
             bodyType = "json";
             bodyObject["text"] = body;
-        } else if (contentType.contains("x-www-form-urlencoded") || (contentType.isEmpty() && body.contains('=') && !body.contains(' '))) {
+        } else if (isJsonShape) {
+            // Structured JSON payload with a non-JSON Content-Type (e.g. application/x-www-form-urlencoded)
+            // Preserve as raw text so Content-Type and payload are sent unmodified.
+            bodyType = "raw";
+            bodyObject["text"] = body;
+        } else if ((contentType.contains("x-www-form-urlencoded") || (contentType.isEmpty() && !body.contains(' ')))
+                   && body.contains('=')) {
             bodyType = "form";
             bodyObject["form"] = rowsOf(formPairs(body));
         } else {
@@ -347,12 +356,15 @@ CurlImport parseCurl(const QString &command)
     bodyObject["type"] = bodyType;
 
     // An automatic Content-Type is added at send time, so drop the explicit one
-    // when it only repeats what the chosen body type would send anyway.
+    // when it only repeats what the chosen body type would send anyway, or when
+    // a GET / HEAD request has no body.
     QList<QPair<QString, QString>> kept;
     for (const auto &pair : headers) {
         if (pair.first.compare("Content-Type", Qt::CaseInsensitive) == 0) {
             const QString v = pair.second.trimmed().toLower();
             if ((bodyType == "json" && v == "application/json") || (bodyType == "form" && v == "application/x-www-form-urlencoded"))
+                continue;
+            if (!hasBody && (method == "GET" || method == "HEAD"))
                 continue;
         }
         kept.append(pair);
