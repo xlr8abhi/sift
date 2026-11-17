@@ -47,7 +47,12 @@ class DocTabWidget : public QTabWidget
     Q_OBJECT
 
 public:
-    DocTabWidget() { setTabBar(new DocTabBar(this)); }
+    DocTabWidget()
+    {
+        auto *bar = new DocTabBar(this);
+        setTabBar(bar);
+        connect(bar, &QTabBar::tabCloseRequested, this, &QTabWidget::tabCloseRequested);
+    }
 };
 
 // One row of the "all tabs" list that the overflow button opens.

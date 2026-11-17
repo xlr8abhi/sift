@@ -157,7 +157,7 @@ void DocTabBar::mouseMoveEvent(QMouseEvent *event)
     QTabBar::mouseMoveEvent(event);
     const QPoint pos = event->position().toPoint();
     const int index = tabAt(pos);
-    const bool onClose = index >= 0 && closeVisible(index) && closeRect(index).contains(pos);
+    const bool onClose = index >= 0 && closeVisible(index) && closeRect(index).adjusted(-2, -2, 2, 2).contains(pos);
     if (index != m_hover || onClose != m_hoverClose) {
         m_hover = index;
         m_hoverClose = onClose;
@@ -170,7 +170,10 @@ void DocTabBar::mousePressEvent(QMouseEvent *event)
     if (event->button() == Qt::LeftButton) {
         const QPoint pos = event->position().toPoint();
         const int index = tabAt(pos);
-        if (index >= 0 && closeVisible(index) && closeRect(index).contains(pos)) {
+        if (index >= 0 && closeVisible(index) && closeRect(index).adjusted(-2, -2, 2, 2).contains(pos)) {
+            m_hover = -1;
+            m_hoverClose = false;
+            update();
             emit tabCloseRequested(index);
             return;
         }
