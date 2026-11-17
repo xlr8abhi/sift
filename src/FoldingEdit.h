@@ -21,8 +21,8 @@ public:
     explicit FoldingEdit(QWidget *parent = nullptr);
     ~FoldingEdit() override;
 
-    static int lineMargin();
-    static void setLineMargin(int margin);
+    static int lineSpacing();
+    static void setLineSpacing(int spacing);
 
     // Call after every setPlainText(). With enable=false folding is skipped.
     void resetFolds(bool enable);

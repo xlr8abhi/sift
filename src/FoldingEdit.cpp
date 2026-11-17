@@ -20,9 +20,42 @@
 #include <cmath>
 
 namespace {
-int s_lineMargin = -1;
+int s_lineSpacing = -1;
 QList<FoldingEdit *> s_instances;
 }
+
+class FoldingLayout : public QPlainTextDocumentLayout
+{
+public:
+    explicit FoldingLayout(QTextDocument *doc)
+        : QPlainTextDocumentLayout(doc)
+    {
+    }
+
+    QRectF blockBoundingRect(const QTextBlock &block) const override
+    {
+        QRectF r = QPlainTextDocumentLayout::blockBoundingRect(block);
+        if (!r.isValid() || !block.isVisible())
+            return r;
+
+        QTextLayout *tl = block.layout();
+        if (!tl)
+            return r;
+
+        const int count = tl->lineCount();
+        if (count > 0) {
+            const int extra = FoldingEdit::lineSpacing();
+            qreal y = 0;
+            for (int i = 0; i < count; ++i) {
+                QTextLine line = tl->lineAt(i);
+                line.setPosition(QPointF(line.x(), y));
+                y += line.height() + extra;
+            }
+            r.setHeight(y);
+        }
+        return r;
+    }
+};
 
 class FoldingEdit::Gutter : public QWidget
 {
@@ -50,24 +83,25 @@ private:
     FoldingEdit *m_edit;
 };
 
-int FoldingEdit::lineMargin()
+int FoldingEdit::lineSpacing()
 {
-    if (s_lineMargin < 0) {
+    if (s_lineSpacing < 0) {
         QSettings settings(QSettings::IniFormat, QSettings::UserScope, "sift", "sift");
-        s_lineMargin = settings.value("line_margin", 8).toInt();
-        if (s_lineMargin < 2 || s_lineMargin > 40)
-            s_lineMargin = 8;
+        s_lineSpacing = settings.value("line_spacing", 0).toInt();
+        if (s_lineSpacing < 0 || s_lineSpacing > 30)
+            s_lineSpacing = 0;
     }
-    return s_lineMargin;
+    return s_lineSpacing;
 }
 
-void FoldingEdit::setLineMargin(int margin)
+void FoldingEdit::setLineSpacing(int spacing)
 {
-    s_lineMargin = qBound(2, margin, 40);
+    s_lineSpacing = qBound(0, spacing, 30);
     QSettings settings(QSettings::IniFormat, QSettings::UserScope, "sift", "sift");
-    settings.setValue("line_margin", s_lineMargin);
+    settings.setValue("line_spacing", s_lineSpacing);
     for (FoldingEdit *edit : s_instances) {
-        edit->document()->setDocumentMargin(s_lineMargin);
+        if (auto *layout = qobject_cast<QPlainTextDocumentLayout *>(edit->document()->documentLayout()))
+            layout->requestUpdate();
         edit->updateGutterWidth();
         edit->viewport()->update();
         if (edit->m_gutter)
@@ -80,7 +114,7 @@ FoldingEdit::FoldingEdit(QWidget *parent)
     , m_gutter(new Gutter(this))
 {
     s_instances.append(this);
-    document()->setDocumentMargin(lineMargin());
+    document()->setDocumentLayout(new FoldingLayout(document()));
     m_gutter->hide();
     viewport()->setMouseTracking(true);
     m_pathTimer.setSingleShot(true);
@@ -610,7 +644,7 @@ void FoldingEdit::paintEvent(QPaintEvent *event)
             } else if (block.layout()->lineCount() > 64 && selections.isEmpty()) {
                 QTextLayout *layout = block.layout();
                 const int lineCount = layout->lineCount();
-                const qreal lh = layout->lineAt(0).height();
+                const qreal lh = layout->lineAt(0).height() + lineSpacing();
                 const qreal relClipTop = area.top() - offset.y();
                 const qreal relClipBottom = area.bottom() - offset.y();
                 const int startLine = lh > 0 ? qBound(0, int(relClipTop / lh), lineCount - 1) : 0;
@@ -937,9 +971,9 @@ qreal FoldingEdit::lineHeight() const
     if (first.isValid() && first.layout() && first.layout()->lineCount() > 0) {
         const qreal h = first.layout()->lineAt(0).height();
         if (h > 1)
-            return h;
+            return h + lineSpacing();
     }
-    return qMax(1, fontMetrics().lineSpacing());
+    return qMax(1, fontMetrics().lineSpacing() + lineSpacing());
 }
 
 qreal FoldingEdit::scrollPixels() const

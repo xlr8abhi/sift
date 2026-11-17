@@ -379,23 +379,23 @@ MainWindow::MainWindow(QWidget *parent)
     layoutBody->addLayout(row(tr("Wrap long lines"), m_wrapSwitch));
     layoutBody->addWidget(note(tr("Alt+Z")));
 
-    static const QList<int> lineMargins = {4, 8, 14, 22};
-    auto *marginLabel = new QLabel(tr("Line margin"));
-    marginLabel->setObjectName("fieldLabel");
-    auto *marginBar = new Segmented({tr("Compact"), tr("Normal"), tr("Relaxed"), tr("Spacious")});
-    int curMarginIndex = lineMargins.indexOf(FoldingEdit::lineMargin());
-    if (curMarginIndex < 0)
-        curMarginIndex = 1;
-    marginBar->setCurrent(curMarginIndex);
-    connect(marginBar, &Segmented::activated, this, [](int index) {
-        FoldingEdit::setLineMargin(lineMargins.at(index));
+    static const QList<int> lineSpacings = {0, 4, 8, 14};
+    auto *spacingLabel = new QLabel(tr("Line height"));
+    spacingLabel->setObjectName("fieldLabel");
+    auto *spacingBar = new Segmented({tr("Compact"), tr("Normal"), tr("Relaxed"), tr("Spacious")});
+    int curSpacingIndex = lineSpacings.indexOf(FoldingEdit::lineSpacing());
+    if (curSpacingIndex < 0)
+        curSpacingIndex = 0;
+    spacingBar->setCurrent(curSpacingIndex);
+    connect(spacingBar, &Segmented::activated, this, [](int index) {
+        FoldingEdit::setLineSpacing(lineSpacings.at(index));
     });
-    auto *marginGroup = new QVBoxLayout;
-    marginGroup->setSpacing(6);
-    marginGroup->addWidget(marginLabel);
-    marginGroup->addWidget(marginBar);
-    layoutBody->addLayout(marginGroup);
-    layoutBody->addWidget(note(tr("Distance and margin around lines in Pretty and Raw tabs.")));
+    auto *spacingGroup = new QVBoxLayout;
+    spacingGroup->setSpacing(6);
+    spacingGroup->addWidget(spacingLabel);
+    spacingGroup->addWidget(spacingBar);
+    layoutBody->addLayout(spacingGroup);
+    layoutBody->addWidget(note(tr("Vertical distance between lines in Pretty and Raw tabs.")));
 
     // Scrolling
     section(tr("SCROLLING"));
@@ -447,11 +447,11 @@ MainWindow::MainWindow(QWidget *parent)
         slipperyBar->setCurrent(0);
     });
     helpBody->addWidget(resetScrollButton, 0, Qt::AlignLeft);
-    auto *resetMarginButton = link(tr("Reset line margin to Normal (8px)"), "quietLink", [marginBar] {
-        FoldingEdit::setLineMargin(8);
-        marginBar->setCurrent(1);
+    auto *resetSpacingButton = link(tr("Reset line height to Compact (0px)"), "quietLink", [spacingBar] {
+        FoldingEdit::setLineSpacing(0);
+        spacingBar->setCurrent(0);
     });
-    helpBody->addWidget(resetMarginButton, 0, Qt::AlignLeft);
+    helpBody->addWidget(resetSpacingButton, 0, Qt::AlignLeft);
 
     connect(&ThemeManager::instance(), &ThemeManager::changed, m_themeRow, qOverload<>(&QWidget::update));
 
