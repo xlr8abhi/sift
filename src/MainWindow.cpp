@@ -1,6 +1,8 @@
 #include "MainWindow.h"
 #include "DocTabBar.h"
 #include "HistoryList.h"
+#include "BookmarkDialog.h"
+#include "BookmarkList.h"
 #include "SettingsWidgets.h"
 #include "ResponseWidgets.h"
 #include "Style.h"
@@ -117,6 +119,7 @@ QString historyDay(const QDate &date)
 MainWindow::MainWindow(QWidget *parent)
     : QMainWindow(parent)
     , m_store(QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) + "/history")
+    , m_bookmarkStore(QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) + "/bookmarks.json")
 {
     setWindowTitle("sift");
     resize(1000, 700);
@@ -191,6 +194,7 @@ MainWindow::MainWindow(QWidget *parent)
 
     connect(plus, &QToolButton::clicked, this, &MainWindow::newTab);
     connect(m_tabs, &QTabWidget::tabCloseRequested, this, &MainWindow::closeTab);
+    connect(static_cast<DocTabWidget *>(m_tabs), &DocTabWidget::bookmarkRequested, this, &MainWindow::bookmarkTab);
     connect(m_tabs, &QTabWidget::tabBarDoubleClicked, this, [this](int index) {
         if (index < 0)
             newTab();
@@ -244,6 +248,35 @@ MainWindow::MainWindow(QWidget *parent)
     sideLayout->addWidget(filterWrap);
     sideLayout->addLayout(chipRow);
     sideLayout->addWidget(m_historyTree, 1);
+
+    m_bookmarkPanel = new QWidget;
+    auto *bmLayout = new QVBoxLayout(m_bookmarkPanel);
+    bmLayout->setContentsMargins(0, 0, 0, 0);
+    m_bookmarkTitle = new QLabel(tr("Bookmarks"));
+    m_bookmarkTitle->setObjectName("panelTitle");
+    auto *bmTitleRow = new QHBoxLayout;
+    bmTitleRow->setContentsMargins(0, 0, 8, 0);
+    bmTitleRow->addWidget(m_bookmarkTitle, 1);
+    bmLayout->addLayout(bmTitleRow);
+
+    m_bookmarkFilter = new QLineEdit;
+    m_bookmarkFilter->setObjectName("filter");
+    m_bookmarkFilter->setPlaceholderText(tr("Search bookmarks…"));
+    m_bookmarkFilter->setClearButtonEnabled(true);
+    m_bookmarkFilter->installEventFilter(this);
+
+    auto *bmFilterWrap = new QWidget;
+    auto *bmFilterLayout = new QHBoxLayout(bmFilterWrap);
+    bmFilterLayout->setContentsMargins(10, 0, 10, 8);
+    bmFilterLayout->addWidget(m_bookmarkFilter);
+    bmLayout->addWidget(bmFilterWrap);
+
+    m_bookmarkTree = new BookmarkTree;
+    m_bookmarkTree->setObjectName("bookmarkTree");
+    m_bookmarkTree->setHeaderHidden(true);
+    m_bookmarkTree->setRootIsDecorated(false);
+    m_bookmarkTree->setItemDelegate(new BookmarkDelegate(m_bookmarkTree));
+    bmLayout->addWidget(m_bookmarkTree, 1);
 
     // Settings panel: same slot as History, chosen from the rail.
     auto *settingsPage = new QWidget;
@@ -468,6 +501,7 @@ MainWindow::MainWindow(QWidget *parent)
 
     m_panels = new QStackedWidget;
     m_panels->addWidget(m_sidebar);
+    m_panels->addWidget(m_bookmarkPanel);
     m_panels->addWidget(settingsScroll);
 
     auto *rail = new SideRail;
@@ -475,10 +509,19 @@ MainWindow::MainWindow(QWidget *parent)
     m_historyButton->setChecked(true);
     connect(m_historyButton, &QToolButton::clicked, this, &MainWindow::focusFilter);
 
+    m_bookmarksButton = rail->addButton(SideRail::Icon::Bookmarks, tr("Bookmarks"));
+    connect(m_bookmarksButton, &QToolButton::clicked, this, [this] {
+        m_sideContainer->show();
+        m_panels->setCurrentIndex(1);
+        m_bookmarksButton->setChecked(true);
+        m_bookmarkFilter->setFocus();
+        m_bookmarkFilter->selectAll();
+    });
+
     auto *settingsButton = rail->addBottomButton(SideRail::Icon::Settings, tr("Settings"));
     connect(settingsButton, &QToolButton::clicked, this, [this] {
         m_sideContainer->show();
-        m_panels->setCurrentIndex(1);
+        m_panels->setCurrentIndex(2);
     });
 
     m_sideContainer = new QWidget;
@@ -526,16 +569,29 @@ MainWindow::MainWindow(QWidget *parent)
         }
         m_historyTree->viewport()->update();
     });
+    connect(m_historyTree, &HistoryTree::bookmarkRequested, this, &MainWindow::bookmarkHistoryEntry);
     auto openEntry = [this](QTreeWidgetItem *item) {
         if (item)
             openHistoryEntry(item->data(0, Qt::UserRole).toInt());
     };
     connect(m_historyTree, &QTreeWidget::itemClicked, this, openEntry);
     connect(m_historyTree, &HistoryTree::enterPressed, this, openEntry);
+
+    connect(m_bookmarkFilter, &QLineEdit::textChanged, this, &MainWindow::applyBookmarkFilter);
+    connect(m_bookmarkTree, &BookmarkTree::removeRequested, this, &MainWindow::removeBookmark);
+    connect(m_bookmarkTree, &BookmarkTree::editRequested, this, &MainWindow::editBookmark);
+    auto openBm = [this](QTreeWidgetItem *item) {
+        if (item)
+            openBookmark(item->data(0, BmId).toString());
+    };
+    connect(m_bookmarkTree, &QTreeWidget::itemClicked, this, openBm);
+    connect(m_bookmarkTree, &BookmarkTree::enterPressed, this, openBm);
+
     connect(&ThemeManager::instance(), &ThemeManager::changed, this, &MainWindow::onThemeChanged);
 
     m_entries = m_store.loadAll();
     rebuildHistory();
+    rebuildBookmarks();
 
     if (!restoreSession())
         addTab();
@@ -648,20 +704,25 @@ void MainWindow::updateTabTitle(RequestTab *tab)
 
     QTabBar *bar = m_tabs->tabBar();
     const QString url = tab->url();
+    const QString method = tab->method();
+    const auto bm = m_bookmarkStore.findByRequest(method, url);
+    const bool isBookmarked = bm.has_value();
+    const QString bookmarkDesc = isBookmarked ? bm->description : QString();
+
     if (url.isEmpty()) {
         const QString title = tr("New request");
         m_tabs->setTabText(index, title);
         m_tabs->setTabToolTip(index, QString());
-        bar->setTabData(index, DocTab::data(tab->method(), title, QString(), true));
+        bar->setTabData(index, DocTab::data(method, title, QString(), true, isBookmarked, bookmarkDesc));
     } else {
         // The tab bar paints the badge and title itself from this data
         QString rest = shortUrl(url).section('?', 0, 0);
         const int slash = rest.indexOf('/');
         const QString host = slash < 0 ? rest : rest.left(slash);
         const QString path = slash < 0 ? QString() : rest.mid(slash);
-        m_tabs->setTabText(index, tab->method() + "  " + rest);
-        m_tabs->setTabToolTip(index, url);
-        bar->setTabData(index, DocTab::data(tab->method(), host, path, false));
+        m_tabs->setTabText(index, method + "  " + (bookmarkDesc.isEmpty() ? rest : bookmarkDesc));
+        m_tabs->setTabToolTip(index, url + (bookmarkDesc.isEmpty() ? QString() : " (" + bookmarkDesc + ")"));
+        bar->setTabData(index, DocTab::data(method, host, path, false, isBookmarked, bookmarkDesc));
     }
     bar->update();
     updateTabOverflow();
@@ -693,6 +754,8 @@ void MainWindow::applyToTabs(const std::function<void(RequestTab *)> &fn)
 void MainWindow::onThemeChanged()
 {
     recolorHistory();
+    if (m_bookmarkTree)
+        m_bookmarkTree->viewport()->update();
     // Tab labels are painted from the theme while painting, so a repaint is all they need
     m_tabs->tabBar()->update();
 }
@@ -739,6 +802,27 @@ bool MainWindow::eventFilter(QObject *watched, QEvent *event)
             return true;
         }
     }
+
+    if (watched == m_bookmarkFilter && event->type() == QEvent::KeyPress) {
+        const int key = static_cast<QKeyEvent *>(event)->key();
+        if (key == Qt::Key_Down || key == Qt::Key_Up || key == Qt::Key_Return || key == Qt::Key_Enter) {
+            QTreeWidgetItem *target = m_bookmarkTree->currentItem();
+            if (!target || target->isHidden()) {
+                target = nullptr;
+                for (int i = 0; i < m_bookmarkTree->topLevelItemCount() && !target; ++i) {
+                    if (!m_bookmarkTree->topLevelItem(i)->isHidden())
+                        target = m_bookmarkTree->topLevelItem(i);
+                }
+            }
+            if (!target)
+                return true;
+            m_bookmarkTree->setCurrentItem(target);
+            m_bookmarkTree->setFocus();
+            if (key == Qt::Key_Return || key == Qt::Key_Enter)
+                openBookmark(target->data(0, BmId).toString());
+            return true;
+        }
+    }
     return QMainWindow::eventFilter(watched, event);
 }
 
@@ -758,6 +842,7 @@ void MainWindow::buildMenus()
     QMenu *file = menuBar()->addMenu(tr("&File"));
     add(file, tr("New tab"), seq("Ctrl+T"), &MainWindow::newTab);
     add(file, tr("Close tab"), stdKey(QKeySequence::Close), [this] { closeTab(m_tabs->currentIndex()); });
+    add(file, tr("Bookmark tab…"), seq("Ctrl+D"), [this] { bookmarkTab(m_tabs->currentIndex()); });
     file->addSeparator();
     add(file, tr("Open history folder"), {}, &MainWindow::openHistoryFolder);
     add(file, tr("Clear history…"), {}, &MainWindow::clearHistory);
@@ -771,6 +856,14 @@ void MainWindow::buildMenus()
     view->addSeparator();
     add(view, tr("Toggle sidebar"), seq("Ctrl+B"), &MainWindow::toggleSidebar);
     add(view, tr("Filter history"), seq("Ctrl+K"), &MainWindow::focusFilter);
+    add(view, tr("Bookmarks"), seq("Ctrl+Shift+B"), [this] {
+        m_sideContainer->show();
+        m_panels->setCurrentIndex(1);
+        if (m_bookmarksButton)
+            m_bookmarksButton->setChecked(true);
+        m_bookmarkFilter->setFocus();
+        m_bookmarkFilter->selectAll();
+    });
 
     QAction *sideBySide = view->addAction(tr("Side by side"));
     sideBySide->setShortcut(QKeySequence("Ctrl+\\"));
@@ -869,6 +962,7 @@ void MainWindow::showShortcuts()
         {"Send request", "Ctrl+Enter"},
         {"Focus URL", "Ctrl+L"},
         {"New tab / close tab", "Ctrl+T / Ctrl+W"},
+        {"Bookmark tab", "Ctrl+D"},
         {"Next / previous tab", "Ctrl+Tab / Ctrl+Shift+Tab"},
         {"Request: Preview / Params / Headers / Body", "Ctrl+1 / 2 / 3 / 4"},
         {"Copy the previewed request (in Preview)", "C"},
@@ -883,6 +977,7 @@ void MainWindow::showShortcuts()
         {"Toggle sidebar", "Ctrl+B"},
         {"Side by side or stacked", "Ctrl+\\"},
         {"Filter history", "Ctrl+K"},
+        {"Bookmarks sidepanel", "Ctrl+Shift+B"},
         {"Open history item (in a new tab if this one is in use)", "Enter or click"},
         {"Open history item in a new tab", "Shift+Enter or Shift+click"},
         {"Theme picker", "Alt+T"},
@@ -957,6 +1052,7 @@ void MainWindow::rebuildHistory()
         item->setData(0, HistStatus, status);
         item->setData(0, HistStatusKind, kind);
         item->setData(0, HistHay, (method + ' ' + url + ' ' + status + ' ' + entry.reason).toLower());
+        item->setData(0, HistBookmarked, m_bookmarkStore.isBookmarked(method, url));
         item->setToolTip(0, QString("%1\n%2  %3 ms")
                                 .arg(url, entry.time.toString("yyyy-MM-dd HH:mm:ss"))
                                 .arg(entry.ms));
@@ -1029,4 +1125,167 @@ void MainWindow::focusFilter()
     m_historyButton->setChecked(true);
     m_filter->setFocus();
     m_filter->selectAll();
+}
+
+void MainWindow::bookmarkTab(int index)
+{
+    if (index < 0 || index >= m_tabs->count())
+        return;
+    auto *tab = qobject_cast<RequestTab *>(m_tabs->widget(index));
+    if (!tab)
+        return;
+    const QString method = tab->method();
+    const QString url = tab->url();
+    if (url.trimmed().isEmpty())
+        return;
+
+    auto existing = m_bookmarkStore.findByRequest(method, url);
+    BookmarkDialog dlg(method, url, existing ? existing->description : QString(), existing.has_value(), this);
+    if (dlg.exec() == QDialog::Accepted) {
+        if (dlg.actionResult() == BookmarkDialog::Result::Saved) {
+            Bookmark bm;
+            if (existing) {
+                bm = *existing;
+                bm.description = dlg.description();
+            } else {
+                bm.description = dlg.description();
+                bm.request = tab->requestJson();
+            }
+            m_bookmarkStore.save(bm);
+        } else if (dlg.actionResult() == BookmarkDialog::Result::Removed) {
+            if (existing)
+                m_bookmarkStore.remove(existing->id);
+        }
+        rebuildBookmarks();
+        updateAllTabBookmarks();
+        rebuildHistory();
+    }
+}
+
+void MainWindow::bookmarkHistoryEntry(int index)
+{
+    if (index < 0 || index >= m_entries.size())
+        return;
+    const HistoryEntry &entry = m_entries.at(index);
+    const QString method = entry.request.value("method").toString();
+    const QString url = entry.request.value("url").toString();
+    if (url.trimmed().isEmpty())
+        return;
+
+    auto existing = m_bookmarkStore.findByRequest(method, url);
+    BookmarkDialog dlg(method, url, existing ? existing->description : QString(), existing.has_value(), this);
+    if (dlg.exec() == QDialog::Accepted) {
+        if (dlg.actionResult() == BookmarkDialog::Result::Saved) {
+            Bookmark bm;
+            if (existing) {
+                bm = *existing;
+                bm.description = dlg.description();
+            } else {
+                bm.description = dlg.description();
+                bm.request = entry.request;
+            }
+            m_bookmarkStore.save(bm);
+        } else if (dlg.actionResult() == BookmarkDialog::Result::Removed) {
+            if (existing)
+                m_bookmarkStore.remove(existing->id);
+        }
+        rebuildBookmarks();
+        updateAllTabBookmarks();
+        rebuildHistory();
+    }
+}
+
+void MainWindow::openBookmark(const QString &id)
+{
+    auto bm = m_bookmarkStore.findById(id);
+    if (!bm)
+        return;
+    const bool inNewTab = QApplication::keyboardModifiers() & (Qt::ShiftModifier | Qt::ControlModifier);
+    RequestTab *tab = inNewTab || !currentTab() || !currentTab()->isBlank() ? addTab() : currentTab();
+    tab->loadRequest(bm->request);
+    updateTabTitle(tab);
+}
+
+void MainWindow::editBookmark(const QString &id)
+{
+    auto bm = m_bookmarkStore.findById(id);
+    if (!bm)
+        return;
+    const QString method = bm->request.value("method").toString();
+    const QString url = bm->request.value("url").toString();
+    BookmarkDialog dlg(method, url, bm->description, true, this);
+    if (dlg.exec() == QDialog::Accepted) {
+        if (dlg.actionResult() == BookmarkDialog::Result::Saved) {
+            Bookmark updated = *bm;
+            updated.description = dlg.description();
+            m_bookmarkStore.save(updated);
+        } else if (dlg.actionResult() == BookmarkDialog::Result::Removed) {
+            m_bookmarkStore.remove(id);
+        }
+        rebuildBookmarks();
+        updateAllTabBookmarks();
+        rebuildHistory();
+    }
+}
+
+void MainWindow::removeBookmark(const QString &id)
+{
+    m_bookmarkStore.remove(id);
+    rebuildBookmarks();
+    updateAllTabBookmarks();
+    rebuildHistory();
+}
+
+void MainWindow::rebuildBookmarks()
+{
+    m_bookmarkTree->clear();
+    const auto list = m_bookmarkStore.loadAll();
+    for (const auto &bm : list) {
+        const QString method = bm.request.value("method").toString();
+        const QString url = bm.request.value("url").toString();
+        auto *item = new QTreeWidgetItem;
+        item->setData(0, BmId, bm.id);
+        item->setData(0, BmMethod, method);
+        item->setData(0, BmDescription, bm.description);
+        item->setData(0, BmUrl, url);
+        item->setData(0, BmMeta, bm.time.isValid() ? bm.time.toString("d MMM yyyy") : QString());
+        item->setData(0, BmHay, (method + ' ' + url + ' ' + bm.description).toLower());
+        item->setToolTip(0, QString("%1\n%2%3")
+                                .arg(url,
+                                     bm.description.isEmpty() ? QString() : bm.description + "\n",
+                                     bm.time.isValid() ? bm.time.toString("yyyy-MM-dd HH:mm:ss") : QString()));
+        m_bookmarkTree->addTopLevelItem(item);
+    }
+    applyBookmarkFilter();
+    if (m_bookmarkTree->topLevelItemCount() > 0)
+        m_bookmarkTree->setCurrentItem(m_bookmarkTree->topLevelItem(0));
+}
+
+void MainWindow::applyBookmarkFilter()
+{
+    const QString needle = m_bookmarkFilter ? m_bookmarkFilter->text().trimmed().toLower() : QString();
+    int shown = 0;
+    const int total = m_bookmarkTree->topLevelItemCount();
+    for (int i = 0; i < total; ++i) {
+        auto *item = m_bookmarkTree->topLevelItem(i);
+        bool visible = true;
+        if (!needle.isEmpty() && !item->data(0, BmHay).toString().contains(needle))
+            visible = false;
+        item->setHidden(!visible);
+        if (visible)
+            ++shown;
+    }
+    m_bookmarkTree->doItemsLayout();
+    if (m_bookmarkTitle) {
+        m_bookmarkTitle->setText(shown == total ? tr("Bookmarks  %1").arg(total)
+                                                : tr("Bookmarks  %1 of %2").arg(shown).arg(total));
+    }
+}
+
+void MainWindow::updateAllTabBookmarks()
+{
+    for (int i = 0; i < m_tabs->count(); ++i) {
+        if (auto *tab = qobject_cast<RequestTab *>(m_tabs->widget(i)))
+            updateTabTitle(tab);
+    }
 }

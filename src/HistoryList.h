@@ -15,10 +15,11 @@ enum HistoryRole {
     HistStatusKind, // 0 ok, 1 warn, 2 error, 3 not sent
     HistGroup,      // day heading drawn above this row; empty for none
     HistHay,        // lower-case text the filter searches
+    HistBookmarked, // bool: whether this item is bookmarked
 };
 
 // The History list: a flat QTreeWidget whose rows are painted by HistoryDelegate.
-// It tracks the hovered row for the remove button and refreshes relative times
+// It tracks the hovered row for the remove and bookmark buttons and refreshes relative times
 // once a minute, but only while it is visible.
 class HistoryTree : public QTreeWidget
 {
@@ -29,11 +30,14 @@ public:
 
     QModelIndex hoverIndex() const { return m_hover; }
     bool hoverOnRemove() const { return m_hoverRemove; }
-    // Where the remove button sits inside a row's rectangle.
+    bool hoverOnBookmark() const { return m_hoverBookmark; }
+    // Where the remove and bookmark buttons sit inside a row's rectangle.
     static QRect removeButtonRect(const QRect &itemRect);
+    static QRect bookmarkButtonRect(const QRect &itemRect);
 
 signals:
     void removeRequested(int entryIndex);
+    void bookmarkRequested(int entryIndex);
     // Enter on the current row. Mouse clicks use QTreeWidget::itemClicked instead; itemActivated
     // is not used because on single-click desktops a click emits both and the item would open twice.
     void enterPressed(QTreeWidgetItem *item);
@@ -50,10 +54,12 @@ protected:
 
 private:
     bool onRemoveButton(const QPoint &pos, QModelIndex *index) const;
+    bool onBookmarkButton(const QPoint &pos, QModelIndex *index) const;
     void clearHover();
 
     QPersistentModelIndex m_hover;
     bool m_hoverRemove = false;
+    bool m_hoverBookmark = false;
     bool m_swallowRelease = false;
     QTimer m_timer;
 };

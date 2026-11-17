@@ -22,6 +22,12 @@ add_executable(sift
   src/HistoryStore.cpp
   src/HistoryList.h
   src/HistoryList.cpp
+  src/BookmarkStore.h
+  src/BookmarkStore.cpp
+  src/BookmarkDialog.h
+  src/BookmarkDialog.cpp
+  src/BookmarkList.h
+  src/BookmarkList.cpp
   src/SettingsWidgets.h
   src/SettingsWidgets.cpp
   src/DocTabBar.h

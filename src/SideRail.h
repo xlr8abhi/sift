@@ -12,7 +12,7 @@ class SideRail : public QWidget
     Q_OBJECT
 
 public:
-    enum class Icon { History, Settings };
+    enum class Icon { History, Bookmarks, Settings };
 
     explicit SideRail(QWidget *parent = nullptr);
 

@@ -1,6 +1,7 @@
 #include "SideRail.h"
 
 #include <QPainter>
+#include <QPainterPath>
 #include <QToolButton>
 #include <QVBoxLayout>
 
@@ -49,6 +50,17 @@ protected:
             p.drawLine(QPointF(0, -4.5), QPointF(0, 0));
             p.drawLine(QPointF(0, 0), QPointF(3.8, 2.4));
             break;
+        case SideRail::Icon::Bookmarks: {
+            QPainterPath ribbon;
+            ribbon.moveTo(-5.5, -8.0);
+            ribbon.lineTo(5.5, -8.0);
+            ribbon.lineTo(5.5, 8.0);
+            ribbon.lineTo(0.0, 4.0);
+            ribbon.lineTo(-5.5, 8.0);
+            ribbon.closeSubpath();
+            p.drawPath(ribbon);
+            break;
+        }
         case SideRail::Icon::Settings:
             p.drawEllipse(QPointF(0, 0), 3.0, 3.0);
             p.drawEllipse(QPointF(0, 0), 6.2, 6.2);

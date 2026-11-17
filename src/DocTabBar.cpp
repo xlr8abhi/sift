@@ -5,6 +5,7 @@
 #include <QFontMetrics>
 #include <QMouseEvent>
 #include <QPainter>
+#include <QPainterPath>
 #include <QStyleOptionTab>
 
 namespace {
@@ -13,8 +14,9 @@ constexpr int kPadLeft = 14;
 constexpr int kPadRight = 8;
 constexpr int kGap = 7;
 constexpr int kClose = 18;
-constexpr int kMinTab = 110;
-constexpr int kMaxTab = 220;
+constexpr int kBookmark = 18;
+constexpr int kMinTab = 120;
+constexpr int kMaxTab = 240;
 
 QFont badgeFont(QFont font)
 {
@@ -56,8 +58,9 @@ void paintLabel(QPainter *p, const QRect &rect, const QFont &font, const QVarian
     p->setFont(font);
     const int x = rect.left() + bw + kGap;
     const int w = qMax(0, rect.right() - x + 1);
-    const QString host = data.value("host").toString();
-    const QString path = data.value("path").toString();
+    const QString bookmarkDesc = data.value("bookmarkDesc").toString();
+    const QString host = bookmarkDesc.isEmpty() ? data.value("host").toString() : bookmarkDesc;
+    const QString path = bookmarkDesc.isEmpty() ? data.value("path").toString() : QString();
     const QColor text = pal.color(QPalette::Text);
     const QColor muted = pal.color(QPalette::PlaceholderText);
     const QString hostShown = fm.elidedText(host, Qt::ElideRight, w);
@@ -75,9 +78,11 @@ void paintLabel(QPainter *p, const QRect &rect, const QFont &font, const QVarian
 
 namespace DocTab {
 
-QVariantMap data(const QString &method, const QString &host, const QString &path, bool fresh)
+QVariantMap data(const QString &method, const QString &host, const QString &path, bool fresh,
+                 bool bookmarked, const QString &bookmarkDesc)
 {
-    return {{"method", method}, {"host", host}, {"path", path}, {"fresh", fresh}};
+    return {{"method", method}, {"host", host}, {"path", path}, {"fresh", fresh},
+            {"bookmarked", bookmarked}, {"bookmarkDesc", bookmarkDesc}};
 }
 
 }
@@ -95,8 +100,10 @@ QSize DocTabBar::tabSizeHint(int index) const
     if (d.isEmpty())
         return size;
     const QFontMetrics fm(font());
-    const int text = fm.horizontalAdvance(d.value("host").toString() + d.value("path").toString());
-    const int wanted = kPadLeft + badgeWidth(font()) + kGap + text + kGap + kClose + kPadRight;
+    const QString bookmarkDesc = d.value("bookmarkDesc").toString();
+    const QString shownText = bookmarkDesc.isEmpty() ? (d.value("host").toString() + d.value("path").toString()) : bookmarkDesc;
+    const int text = fm.horizontalAdvance(shownText);
+    const int wanted = kPadLeft + badgeWidth(font()) + kGap + text + kGap + kBookmark + 2 + kClose + kPadRight;
     // Same limits as the old stylesheet rule: long URLs are cut with an ellipsis
     size.setWidth(qBound(kMinTab, wanted, kMaxTab));
     return size;
@@ -108,9 +115,21 @@ QRect DocTabBar::closeRect(int index) const
     return QRect(r.right() - kPadRight - kClose + 1, r.center().y() - kClose / 2 + 1, kClose, kClose);
 }
 
+QRect DocTabBar::bookmarkRect(int index) const
+{
+    const QRect cr = closeRect(index);
+    return QRect(cr.left() - kBookmark - 2, cr.top(), kBookmark, kClose);
+}
+
 bool DocTabBar::closeVisible(int index) const
 {
     return index == currentIndex() || index == m_hover;
+}
+
+bool DocTabBar::bookmarkVisible(int index) const
+{
+    const bool isBookmarked = tabData(index).toMap().value("bookmarked").toBool();
+    return isBookmarked || index == currentIndex() || index == m_hover;
 }
 
 void DocTabBar::paintEvent(QPaintEvent *)
@@ -127,11 +146,52 @@ void DocTabBar::paintEvent(QPaintEvent *)
         const QRect rect = tabRect(i);
         const bool selected = i == currentIndex();
         const bool bright = selected || i == m_hover;
-        const QRect label(rect.left() + kPadLeft, rect.top(), rect.width() - kPadLeft - kPadRight - kClose - kGap, rect.height());
+        const QRect label(rect.left() + kPadLeft, rect.top(),
+                          rect.width() - kPadLeft - kPadRight - kClose - kBookmark - 4 - kGap, rect.height());
         p.save();
         p.setClipRect(rect);
         paintLabel(&p, label, font(), tabData(i).toMap(), palette(), bright);
 
+        // Bookmark button
+        if (bookmarkVisible(i)) {
+            const QRect box = bookmarkRect(i);
+            const bool isBookmarked = tabData(i).toMap().value("bookmarked").toBool();
+            const bool on = i == m_hover && m_hoverBookmark;
+            p.setRenderHint(QPainter::Antialiasing, true);
+            if (on) {
+                p.setPen(Qt::NoPen);
+                p.setBrush(withAlpha(palette().color(QPalette::Text), 36));
+                p.drawRoundedRect(box, 4, 4);
+            }
+            QColor bookmarkColor;
+            if (isBookmarked) {
+                bookmarkColor = palette().color(QPalette::Highlight);
+            } else if (on) {
+                bookmarkColor = palette().color(QPalette::Text);
+            } else {
+                bookmarkColor = palette().color(QPalette::PlaceholderText);
+            }
+            const qreal cx = box.center().x();
+            const qreal cy = box.center().y();
+            QPainterPath ribbon;
+            ribbon.moveTo(cx - 4.5, cy - 5.5);
+            ribbon.lineTo(cx + 4.5, cy - 5.5);
+            ribbon.lineTo(cx + 4.5, cy + 5.5);
+            ribbon.lineTo(cx, cy + 2.5);
+            ribbon.lineTo(cx - 4.5, cy + 5.5);
+            ribbon.closeSubpath();
+            if (isBookmarked) {
+                p.setPen(QPen(bookmarkColor, 1.2));
+                p.setBrush(bookmarkColor);
+                p.drawPath(ribbon);
+            } else {
+                p.setPen(QPen(bookmarkColor, 1.3, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+                p.setBrush(Qt::NoBrush);
+                p.drawPath(ribbon);
+            }
+        }
+
+        // Close button
         if (closeVisible(i)) {
             const QRect box = closeRect(i);
             const bool on = i == m_hover && m_hoverClose;
@@ -158,9 +218,11 @@ void DocTabBar::mouseMoveEvent(QMouseEvent *event)
     const QPoint pos = event->position().toPoint();
     const int index = tabAt(pos);
     const bool onClose = index >= 0 && closeVisible(index) && closeRect(index).adjusted(-2, -2, 2, 2).contains(pos);
-    if (index != m_hover || onClose != m_hoverClose) {
+    const bool onBookmark = index >= 0 && bookmarkVisible(index) && bookmarkRect(index).adjusted(-2, -2, 2, 2).contains(pos);
+    if (index != m_hover || onClose != m_hoverClose || onBookmark != m_hoverBookmark) {
         m_hover = index;
         m_hoverClose = onClose;
+        m_hoverBookmark = onBookmark;
         update();
     }
 }
@@ -173,8 +235,13 @@ void DocTabBar::mousePressEvent(QMouseEvent *event)
         if (index >= 0 && closeVisible(index) && closeRect(index).adjusted(-2, -2, 2, 2).contains(pos)) {
             m_hover = -1;
             m_hoverClose = false;
+            m_hoverBookmark = false;
             update();
             emit tabCloseRequested(index);
+            return;
+        }
+        if (index >= 0 && bookmarkVisible(index) && bookmarkRect(index).adjusted(-2, -2, 2, 2).contains(pos)) {
+            emit bookmarkRequested(index);
             return;
         }
     }
@@ -186,6 +253,7 @@ void DocTabBar::leaveEvent(QEvent *event)
     QTabBar::leaveEvent(event);
     m_hover = -1;
     m_hoverClose = false;
+    m_hoverBookmark = false;
     update();
 }
 

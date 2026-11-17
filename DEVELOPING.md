@@ -46,7 +46,10 @@ All code is in `src/`. About 8,200 lines in total.
 | `FoldingEdit` | Read-only code view with line numbers, fold arrows, indent guides, item/key counts, the hover tooltip, and the JSON path of the current line |
 | `ResponseWidgets` | `IconButton` (painted search / wrap / copy buttons of the status bar), `PathBar` (the path line under Pretty) and `KineticScroll` (touchpad momentum, pixel glide) |
 | `HistoryStore` | Saves, loads and removes history entries |
-| `HistoryList` | `HistoryTree` (the History list, hover and remove button, minute tick) and `HistoryDelegate` (paints each row) |
+| `HistoryList` | `HistoryTree` (the History list, hover, remove, and bookmark buttons, minute tick) and `HistoryDelegate` (paints each row) |
+| `BookmarkStore` | Saves, loads, searches, and removes bookmarks (`bookmarks.json`) |
+| `BookmarkDialog` | Dialog to add/edit bookmarks with 30-char description limit and live character count |
+| `BookmarkList` | `BookmarkTree` and `BookmarkDelegate` for sidepanel Bookmarks view |
 | `Theme` | Theme loading (KDE system or NvChad base46), palette building, semantic colours, method colours |
 | `ThemePicker` | The `Alt+T` theme dialog with live preview (the preview is debounced, see "Themes") |
 | `Style` | Builds the application-wide Qt stylesheet from the current palette, and defers styling of hidden widgets (`deferHiddenWidgets`, `ShowPolisher`) so theme changes stay fast with many tabs |

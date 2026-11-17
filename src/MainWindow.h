@@ -1,6 +1,7 @@
 #pragma once
 
 #include "HistoryStore.h"
+#include "BookmarkStore.h"
 
 #include <QJsonObject>
 #include <QList>
@@ -13,6 +14,7 @@ class QStackedWidget;
 class QTabWidget;
 class QToolButton;
 class HistoryTree;
+class BookmarkTree;
 class Switch;
 class ThemeRow;
 class QButtonGroup;
@@ -58,20 +60,35 @@ private:
     void toggleSidebar();
     void focusFilter();
 
+    void bookmarkTab(int index);
+    void bookmarkHistoryEntry(int index);
+    void openBookmark(const QString &id);
+    void editBookmark(const QString &id);
+    void removeBookmark(const QString &id);
+    void rebuildBookmarks();
+    void applyBookmarkFilter();
+    void updateAllTabBookmarks();
+
     QTabWidget *m_tabs;
     QToolButton *m_tabList = nullptr;
     bool m_wrap = false;
     bool m_sideBySide = false;
 
     HistoryStore m_store;
+    BookmarkStore m_bookmarkStore;
     QList<HistoryEntry> m_entries;
     QWidget *m_sideContainer;
     QWidget *m_sidebar;
+    QWidget *m_bookmarkPanel = nullptr;
     QStackedWidget *m_panels;
     QToolButton *m_historyButton;
+    QToolButton *m_bookmarksButton = nullptr;
     QLineEdit *m_filter;
     QLabel *m_historyTitle;
     HistoryTree *m_historyTree;
+    QLineEdit *m_bookmarkFilter = nullptr;
+    QLabel *m_bookmarkTitle = nullptr;
+    BookmarkTree *m_bookmarkTree = nullptr;
     QButtonGroup *m_chips;
     Switch *m_sideSwitch = nullptr;
     Switch *m_wrapSwitch = nullptr;
