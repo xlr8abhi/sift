@@ -61,10 +61,13 @@ public:
     // Copies the JSON path of the line you are on (shown in the bar under Pretty)
     void copyPath();
     void setSideBySide(bool on);
+    void setBookmarked(bool bookmarked);
+    bool isBookmarked() const { return m_bookmarked; }
 
 signals:
     void completed(const QJsonObject &request, int status, const QString &reason, qint64 ms, qint64 size);
     void summaryChanged();
+    void bookmarkRequested();
     // The wrap button was clicked; the window applies it to every tab
     void wrapToggled(bool on);
 
@@ -94,6 +97,7 @@ private:
     void onUrlEdited(const QString &text);
     void onParamsChanged();
     void applySplitSizes();
+    void updateBookmarkIcon();
 
     QPlainTextEdit *currentViewer() const;
     void closeSearch();
@@ -111,6 +115,8 @@ private:
 
     QComboBox *m_method;
     QLineEdit *m_url;
+    QAction *m_bookmarkAction = nullptr;
+    bool m_bookmarked = false;
     QPushButton *m_send;
     RequestPreview *m_previewPane;
     QSplitter *m_splitter;

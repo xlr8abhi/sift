@@ -194,7 +194,6 @@ MainWindow::MainWindow(QWidget *parent)
 
     connect(plus, &QToolButton::clicked, this, &MainWindow::newTab);
     connect(m_tabs, &QTabWidget::tabCloseRequested, this, &MainWindow::closeTab);
-    connect(static_cast<DocTabWidget *>(m_tabs), &DocTabWidget::bookmarkRequested, this, &MainWindow::bookmarkTab);
     connect(m_tabs, &QTabWidget::tabBarDoubleClicked, this, [this](int index) {
         if (index < 0)
             newTab();
@@ -665,6 +664,7 @@ RequestTab *MainWindow::addTab()
                 recordHistory(request, status, reason, ms, size);
             });
     connect(tab, &RequestTab::summaryChanged, this, [this, tab] { updateTabTitle(tab); });
+    connect(tab, &RequestTab::bookmarkRequested, this, [this, tab] { bookmarkTab(m_tabs->indexOf(tab)); });
 
     const int index = m_tabs->addTab(tab, tr("New request"));
     m_tabs->setCurrentIndex(index);
@@ -708,12 +708,13 @@ void MainWindow::updateTabTitle(RequestTab *tab)
     const auto bm = m_bookmarkStore.findByRequest(method, url);
     const bool isBookmarked = bm.has_value();
     const QString bookmarkDesc = isBookmarked ? bm->description : QString();
+    tab->setBookmarked(isBookmarked);
 
     if (url.isEmpty()) {
         const QString title = tr("New request");
         m_tabs->setTabText(index, title);
         m_tabs->setTabToolTip(index, QString());
-        bar->setTabData(index, DocTab::data(method, title, QString(), true, isBookmarked, bookmarkDesc));
+        bar->setTabData(index, DocTab::data(method, title, QString(), true, bookmarkDesc));
     } else {
         // The tab bar paints the badge and title itself from this data
         QString rest = shortUrl(url).section('?', 0, 0);
@@ -722,7 +723,7 @@ void MainWindow::updateTabTitle(RequestTab *tab)
         const QString path = slash < 0 ? QString() : rest.mid(slash);
         m_tabs->setTabText(index, method + "  " + (bookmarkDesc.isEmpty() ? rest : bookmarkDesc));
         m_tabs->setTabToolTip(index, url + (bookmarkDesc.isEmpty() ? QString() : " (" + bookmarkDesc + ")"));
-        bar->setTabData(index, DocTab::data(method, host, path, false, isBookmarked, bookmarkDesc));
+        bar->setTabData(index, DocTab::data(method, host, path, false, bookmarkDesc));
     }
     bar->update();
     updateTabOverflow();

@@ -37,6 +37,7 @@
 #include <QNetworkRequest>
 #include <QPalette>
 #include <QPlainTextEdit>
+#include <QAction>
 #include <QApplication>
 #include <QStyle>
 #include <QFrame>
@@ -66,6 +67,70 @@
 #include <zlib.h>
 
 namespace {
+
+QIcon makeUrlBookmarkIcon(bool bookmarked, const QPalette &pal)
+{
+    QIcon icon;
+    for (int size : {16, 20, 24, 32}) {
+        const qreal scale = size / 20.0;
+        const qreal cx = size / 2.0;
+        const qreal cy = size / 2.0;
+        const qreal w = 4.2 * scale;
+        const qreal h = 5.8 * scale;
+        const qreal notch = 2.4 * scale;
+
+        QPainterPath ribbon;
+        ribbon.moveTo(cx - w, cy - h);
+        ribbon.lineTo(cx + w, cy - h);
+        ribbon.lineTo(cx + w, cy + h);
+        ribbon.lineTo(cx, cy + h - notch);
+        ribbon.lineTo(cx - w, cy + h);
+        ribbon.closeSubpath();
+
+        // Normal state
+        {
+            QPixmap pm(size, size);
+            pm.fill(Qt::transparent);
+            QPainter p(&pm);
+            p.setRenderHint(QPainter::Antialiasing, true);
+            if (bookmarked) {
+                const QColor col = pal.color(QPalette::Highlight);
+                p.setPen(QPen(col, 1.2 * scale));
+                p.setBrush(col);
+                p.drawPath(ribbon);
+            } else {
+                const QColor col = pal.color(QPalette::PlaceholderText);
+                p.setPen(QPen(col, 1.3 * scale, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+                p.setBrush(Qt::NoBrush);
+                p.drawPath(ribbon);
+            }
+            p.end();
+            icon.addPixmap(pm, QIcon::Normal);
+        }
+
+        // Active / Hover state
+        {
+            QPixmap pm(size, size);
+            pm.fill(Qt::transparent);
+            QPainter pHover(&pm);
+            pHover.setRenderHint(QPainter::Antialiasing, true);
+            if (bookmarked) {
+                const QColor col = pal.color(QPalette::Highlight).lighter(115);
+                pHover.setPen(QPen(col, 1.2 * scale));
+                pHover.setBrush(col);
+                pHover.drawPath(ribbon);
+            } else {
+                const QColor col = pal.color(QPalette::Text);
+                pHover.setPen(QPen(col, 1.4 * scale, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+                pHover.setBrush(Qt::NoBrush);
+                pHover.drawPath(ribbon);
+            }
+            pHover.end();
+            icon.addPixmap(pm, QIcon::Active);
+        }
+    }
+    return icon;
+}
 
 constexpr int kMaxMatches = 5000;
 constexpr qint64 kMaxHighlightBytes = 10 * 1024 * 1024;
@@ -663,6 +728,10 @@ RequestTab::RequestTab(QWidget *parent)
     m_url->setClearButtonEnabled(true);
     m_url->setFont(AppFont::mono());
 
+    m_bookmarkAction = m_url->addAction(QIcon(), QLineEdit::TrailingPosition);
+    updateBookmarkIcon();
+    connect(m_bookmarkAction, &QAction::triggered, this, &RequestTab::bookmarkRequested);
+
     m_send = new QPushButton(tr("Send  Ctrl+Enter"));
     m_send->setDefault(true);
 
@@ -1155,6 +1224,24 @@ void RequestTab::onThemeChanged()
     m_htmlPretty->refreshColors();
     m_headersHl->refreshColors();
     m_headersPane->refresh();
+    updateBookmarkIcon();
+}
+
+void RequestTab::updateBookmarkIcon()
+{
+    if (!m_bookmarkAction)
+        return;
+    m_bookmarkAction->setIcon(makeUrlBookmarkIcon(m_bookmarked, palette()));
+    m_bookmarkAction->setToolTip(m_bookmarked ? tr("Bookmarked (click to edit or remove)")
+                                             : tr("Bookmark request (Ctrl+D)"));
+}
+
+void RequestTab::setBookmarked(bool bookmarked)
+{
+    if (m_bookmarked != bookmarked) {
+        m_bookmarked = bookmarked;
+        updateBookmarkIcon();
+    }
 }
 
 void RequestTab::updateMethodColors()

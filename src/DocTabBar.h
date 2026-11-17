@@ -12,12 +12,12 @@
 //   fresh  : true for an untouched "New request" tab (drawn muted)
 namespace DocTab {
 QVariantMap data(const QString &method, const QString &host, const QString &path, bool fresh,
-                 bool bookmarked = false, const QString &bookmarkDesc = QString());
+                 const QString &bookmarkDesc = QString());
 }
 
 // The document tab bar. Qt still owns tab shape, hover and selection colours (the
 // application stylesheet); this class paints the tab content itself: a small method
-// badge, the title, a bookmark button, and a close button.
+// badge, the title, and a close button that only shows on the current and hovered tab.
 class DocTabBar : public QTabBar
 {
     Q_OBJECT
@@ -28,9 +28,6 @@ public:
     // Width tab i wants, before any shrinking or scrolling
     int preferredWidth(int index) const { return tabSizeHint(index).width(); }
 
-signals:
-    void bookmarkRequested(int index);
-
 protected:
     QSize tabSizeHint(int index) const override;
     void paintEvent(QPaintEvent *event) override;
@@ -40,13 +37,10 @@ protected:
 
 private:
     QRect closeRect(int index) const;
-    QRect bookmarkRect(int index) const;
     bool closeVisible(int index) const;
-    bool bookmarkVisible(int index) const;
 
     int m_hover = -1;
     bool m_hoverClose = false;
-    bool m_hoverBookmark = false;
 };
 
 class DocTabWidget : public QTabWidget
@@ -59,11 +53,7 @@ public:
         auto *bar = new DocTabBar(this);
         setTabBar(bar);
         connect(bar, &QTabBar::tabCloseRequested, this, &QTabWidget::tabCloseRequested);
-        connect(bar, &DocTabBar::bookmarkRequested, this, &DocTabWidget::bookmarkRequested);
     }
-
-signals:
-    void bookmarkRequested(int index);
 };
 
 // One row of the "all tabs" list that the overflow button opens.
