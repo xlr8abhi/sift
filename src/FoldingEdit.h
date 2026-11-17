@@ -19,6 +19,10 @@ class FoldingEdit : public QPlainTextEdit
 {
 public:
     explicit FoldingEdit(QWidget *parent = nullptr);
+    ~FoldingEdit() override;
+
+    static int lineMargin();
+    static void setLineMargin(int margin);
 
     // Call after every setPlainText(). With enable=false folding is skipped.
     void resetFolds(bool enable);

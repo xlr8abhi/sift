@@ -12,11 +12,17 @@
 #include <QPainterPath>
 #include <QHelpEvent>
 #include <QScrollBar>
+#include <QSettings>
 #include <QToolTip>
 #include <QTextBlock>
 #include <QTextLayout>
 #include <algorithm>
 #include <cmath>
+
+namespace {
+int s_lineMargin = -1;
+QList<FoldingEdit *> s_instances;
+}
 
 class FoldingEdit::Gutter : public QWidget
 {
@@ -44,10 +50,37 @@ private:
     FoldingEdit *m_edit;
 };
 
+int FoldingEdit::lineMargin()
+{
+    if (s_lineMargin < 0) {
+        QSettings settings(QSettings::IniFormat, QSettings::UserScope, "sift", "sift");
+        s_lineMargin = settings.value("line_margin", 8).toInt();
+        if (s_lineMargin < 2 || s_lineMargin > 40)
+            s_lineMargin = 8;
+    }
+    return s_lineMargin;
+}
+
+void FoldingEdit::setLineMargin(int margin)
+{
+    s_lineMargin = qBound(2, margin, 40);
+    QSettings settings(QSettings::IniFormat, QSettings::UserScope, "sift", "sift");
+    settings.setValue("line_margin", s_lineMargin);
+    for (FoldingEdit *edit : s_instances) {
+        edit->document()->setDocumentMargin(s_lineMargin);
+        edit->updateGutterWidth();
+        edit->viewport()->update();
+        if (edit->m_gutter)
+            edit->m_gutter->update();
+    }
+}
+
 FoldingEdit::FoldingEdit(QWidget *parent)
     : QPlainTextEdit(parent)
     , m_gutter(new Gutter(this))
 {
+    s_instances.append(this);
+    document()->setDocumentMargin(lineMargin());
     m_gutter->hide();
     viewport()->setMouseTracking(true);
     m_pathTimer.setSingleShot(true);
@@ -94,6 +127,11 @@ FoldingEdit::FoldingEdit(QWidget *parent)
             m_gutter->update(0, rect.y(), m_gutter->width(), rect.height());
     });
     updateGutterWidth();
+}
+
+FoldingEdit::~FoldingEdit()
+{
+    s_instances.removeOne(this);
 }
 
 void FoldingEdit::setShowLineNumbers(bool show)

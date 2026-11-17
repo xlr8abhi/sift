@@ -5,6 +5,7 @@
 #include "ResponseWidgets.h"
 #include "Style.h"
 
+#include "FoldingEdit.h"
 #include "RequestTab.h"
 #include "AppFont.h"
 #include "SideRail.h"
@@ -378,6 +379,24 @@ MainWindow::MainWindow(QWidget *parent)
     layoutBody->addLayout(row(tr("Wrap long lines"), m_wrapSwitch));
     layoutBody->addWidget(note(tr("Alt+Z")));
 
+    static const QList<int> lineMargins = {4, 8, 14, 22};
+    auto *marginLabel = new QLabel(tr("Line margin"));
+    marginLabel->setObjectName("fieldLabel");
+    auto *marginBar = new Segmented({tr("Compact"), tr("Normal"), tr("Relaxed"), tr("Spacious")});
+    int curMarginIndex = lineMargins.indexOf(FoldingEdit::lineMargin());
+    if (curMarginIndex < 0)
+        curMarginIndex = 1;
+    marginBar->setCurrent(curMarginIndex);
+    connect(marginBar, &Segmented::activated, this, [](int index) {
+        FoldingEdit::setLineMargin(lineMargins.at(index));
+    });
+    auto *marginGroup = new QVBoxLayout;
+    marginGroup->setSpacing(6);
+    marginGroup->addWidget(marginLabel);
+    marginGroup->addWidget(marginBar);
+    layoutBody->addLayout(marginGroup);
+    layoutBody->addWidget(note(tr("Distance and margin around lines in Pretty and Raw tabs.")));
+
     // Scrolling
     section(tr("SCROLLING"));
     auto *scrollBody = body();
@@ -428,6 +447,11 @@ MainWindow::MainWindow(QWidget *parent)
         slipperyBar->setCurrent(0);
     });
     helpBody->addWidget(resetScrollButton, 0, Qt::AlignLeft);
+    auto *resetMarginButton = link(tr("Reset line margin to Normal (8px)"), "quietLink", [marginBar] {
+        FoldingEdit::setLineMargin(8);
+        marginBar->setCurrent(1);
+    });
+    helpBody->addWidget(resetMarginButton, 0, Qt::AlignLeft);
 
     connect(&ThemeManager::instance(), &ThemeManager::changed, m_themeRow, qOverload<>(&QWidget::update));
 
