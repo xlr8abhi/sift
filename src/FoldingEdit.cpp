@@ -107,8 +107,15 @@ protected:
     void mousePressEvent(QMouseEvent *event) override
     {
         const int block = m_edit->cursorForPosition(QPoint(0, int(event->position().y() + m_edit->m_shift))).blockNumber();
-        if (m_edit->m_end.contains(block))
+        if (event->position().x() >= m_edit->foldColLeft() && m_edit->m_end.contains(block)) {
             m_edit->toggle(block);
+        } else {
+            const QTextBlock b = m_edit->document()->findBlockByNumber(block);
+            if (b.isValid()) {
+                QTextCursor cur(b);
+                m_edit->setTextCursor(cur);
+            }
+        }
     }
 
 private:
@@ -490,14 +497,14 @@ void FoldingEdit::paintGutter(QPaintEvent *event)
             const bool isActive = showActive && (n == activeBlock);
 
             if (isActive) {
-                const qreal rx = kGutterPadLeft - 4;
+                const qreal rx = kGutterPadLeft - 6;
                 const QRectF bandRect(rx, top, m_gutter->width() - rx, height);
                 QPainterPath leftBand;
                 leftBand.moveTo(bandRect.right(), bandRect.top());
-                leftBand.lineTo(bandRect.left() + 6, bandRect.top());
-                leftBand.quadTo(bandRect.left(), bandRect.top(), bandRect.left(), bandRect.top() + 6);
-                leftBand.lineTo(bandRect.left(), bandRect.bottom() - 6);
-                leftBand.quadTo(bandRect.left(), bandRect.bottom(), bandRect.left() + 6, bandRect.bottom());
+                leftBand.lineTo(bandRect.left() + 5, bandRect.top());
+                leftBand.quadTo(bandRect.left(), bandRect.top(), bandRect.left(), bandRect.top() + 5);
+                leftBand.lineTo(bandRect.left(), bandRect.bottom() - 5);
+                leftBand.quadTo(bandRect.left(), bandRect.bottom(), bandRect.left() + 5, bandRect.bottom());
                 leftBand.lineTo(bandRect.right(), bandRect.bottom());
                 leftBand.closeSubpath();
 
@@ -678,17 +685,6 @@ void FoldingEdit::paintEvent(QPaintEvent *event)
 
     const int activeBlock = textCursor().blockNumber();
     const bool showActive = !m_scrolling && (activeBlock >= 0) && (blockCount() > 0);
-    if (showActive) {
-        const QTextBlock ab = document()->findBlockByNumber(activeBlock);
-        if (ab.isValid() && ab.isVisible()) {
-            const QRectF r = blockBoundingRect(ab).translated(offset);
-            if (r.bottom() >= area.top() && r.top() <= area.bottom()) {
-                QColor bandColor = palette().color(QPalette::Text);
-                bandColor.setAlpha(20);
-                painter.fillRect(QRectF(0, r.top(), area.width(), r.height()), bandColor);
-            }
-        }
-    }
 
     paintMatches(painter, false);
     const QAbstractTextDocumentLayout::PaintContext context = getPaintContext();
@@ -696,6 +692,11 @@ void FoldingEdit::paintEvent(QPaintEvent *event)
     while (block.isValid()) {
         const QRectF r = blockBoundingRect(block).translated(offset);
         if (block.isVisible() && r.bottom() >= area.top() && r.top() <= area.bottom()) {
+            if (showActive && block.blockNumber() == activeBlock) {
+                QColor bandColor = palette().color(QPalette::Text);
+                bandColor.setAlpha(20);
+                painter.fillRect(QRectF(0, r.top(), area.width(), r.height()), bandColor);
+            }
             QList<QTextLayout::FormatRange> selections;
             const int blockStart = block.position();
             const int blockLength = block.length();
