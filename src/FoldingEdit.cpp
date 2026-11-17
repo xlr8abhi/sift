@@ -22,6 +22,10 @@
 namespace {
 int s_lineSpacing = -1;
 QList<FoldingEdit *> s_instances;
+
+constexpr int kGutterPadLeft = 14;
+constexpr int kFoldColWidth = 16;
+constexpr int kGutterPadRight = 10;
 }
 
 class FoldingLayout : public QPlainTextDocumentLayout
@@ -65,12 +69,40 @@ public:
         , m_edit(edit)
     {
         setCursor(Qt::ArrowCursor);
+        setMouseTracking(true);
     }
 
     QSize sizeHint() const override { return QSize(m_edit->gutterWidth(), 0); }
 
+    int hoverBlock() const { return m_hoverBlock; }
+    bool hoverOnFold() const { return m_hoverFold; }
+
 protected:
     void paintEvent(QPaintEvent *event) override { m_edit->paintGutter(event); }
+
+    void mouseMoveEvent(QMouseEvent *event) override
+    {
+        QWidget::mouseMoveEvent(event);
+        const int block = m_edit->cursorForPosition(QPoint(0, int(event->position().y() + m_edit->m_shift))).blockNumber();
+        const bool onFold = m_edit->m_enabled && m_edit->m_end.contains(block) && event->position().x() >= m_edit->foldColLeft();
+        if (block != m_hoverBlock || onFold != m_hoverFold) {
+            m_hoverBlock = block;
+            m_hoverFold = onFold;
+            setCursor(onFold ? Qt::PointingHandCursor : Qt::ArrowCursor);
+            update();
+        }
+    }
+
+    void leaveEvent(QEvent *event) override
+    {
+        QWidget::leaveEvent(event);
+        if (m_hoverBlock >= 0 || m_hoverFold) {
+            m_hoverBlock = -1;
+            m_hoverFold = false;
+            setCursor(Qt::ArrowCursor);
+            update();
+        }
+    }
 
     void mousePressEvent(QMouseEvent *event) override
     {
@@ -81,6 +113,8 @@ protected:
 
 private:
     FoldingEdit *m_edit;
+    int m_hoverBlock = -1;
+    bool m_hoverFold = false;
 };
 
 int FoldingEdit::lineSpacing()
@@ -115,6 +149,7 @@ FoldingEdit::FoldingEdit(QWidget *parent)
 {
     s_instances.append(this);
     document()->setDocumentLayout(new FoldingLayout(document()));
+    document()->setDocumentMargin(8);
     m_gutter->hide();
     viewport()->setMouseTracking(true);
     m_pathTimer.setSingleShot(true);
@@ -175,14 +210,21 @@ void FoldingEdit::setShowLineNumbers(bool show)
     m_gutter->update();
 }
 
+int FoldingEdit::foldColLeft() const
+{
+    const QFontMetrics fm(font());
+    const int digits = qMax(2, QString::number(qMax(1, blockCount())).size());
+    return kGutterPadLeft + fm.horizontalAdvance(QLatin1Char('9')) * digits;
+}
+
 int FoldingEdit::gutterWidth() const
 {
     if (!m_showLineNumbers)
         return 0;
     const QFontMetrics fm(font());
     const int digits = qMax(2, QString::number(qMax(1, blockCount())).size());
-    const int foldSpace = m_enabled ? (fm.height() + 6) : 0;
-    return 10 + fm.horizontalAdvance(QLatin1Char('9')) * digits + foldSpace + 8;
+    const int digitsWidth = fm.horizontalAdvance(QLatin1Char('9')) * digits;
+    return kGutterPadLeft + digitsWidth + kFoldColWidth + kGutterPadRight;
 }
 
 void FoldingEdit::updateGutterWidth()
@@ -418,9 +460,20 @@ void FoldingEdit::paintGutter(QPaintEvent *event)
     painter.setFont(font());
     painter.fillRect(event->rect(), palette().color(QPalette::Window));
 
-    QColor dim = palette().color(QPalette::PlaceholderText);
     const QFontMetrics fm(font());
-    const int numberRight = m_enabled ? (m_gutter->width() - fm.height() - 4 - 6) : (m_gutter->width() - 8);
+    const int digits = qMax(2, QString::number(qMax(1, blockCount())).size());
+    const int digitsWidth = fm.horizontalAdvance(QLatin1Char('9')) * digits;
+
+    const int numberX = kGutterPadLeft;
+    const int foldLeft = kGutterPadLeft + digitsWidth;
+    const qreal cx = foldLeft + kFoldColWidth / 2.0;
+
+    QColor dim = palette().color(QPalette::PlaceholderText);
+    QColor textCol = palette().color(QPalette::Text);
+
+    auto *gutterWidget = static_cast<Gutter *>(m_gutter);
+    const int hoveredBlock = gutterWidget ? gutterWidget->hoverBlock() : -1;
+    const bool onFoldHover = gutterWidget ? gutterWidget->hoverOnFold() : false;
 
     QTextBlock block = firstVisibleBlock();
     qreal top = blockBoundingGeometry(block).translated(origin()).top();
@@ -429,27 +482,27 @@ void FoldingEdit::paintGutter(QPaintEvent *event)
         if (block.isVisible() && top + height >= event->rect().top()) {
             const int n = block.blockNumber();
             painter.setPen(dim);
-            painter.drawText(QRectF(0, top, numberRight, fm.height()), Qt::AlignRight | Qt::AlignVCenter,
+            painter.drawText(QRectF(numberX, top, digitsWidth, fm.height()), Qt::AlignRight | Qt::AlignVCenter,
                              QString::number(n + 1));
 
             if (m_enabled && m_end.contains(n)) {
                 const bool collapsed = m_collapsed.contains(n);
-                const qreal size = fm.height() * 0.32;
-                const qreal cx = m_gutter->width() - fm.height() / 2.0 - 2;
+                const bool isHovered = (n == hoveredBlock && onFoldHover);
                 const qreal cy = top + fm.height() / 2.0;
+                const qreal sz = qRound(fm.height() * 0.22);
                 QPainterPath path;
                 if (collapsed) {
-                    path.moveTo(cx - size * 0.6, cy - size);
-                    path.lineTo(cx + size * 0.9, cy);
-                    path.lineTo(cx - size * 0.6, cy + size);
+                    path.moveTo(cx - sz * 0.7, cy - sz * 1.1);
+                    path.lineTo(cx + sz * 0.9, cy);
+                    path.lineTo(cx - sz * 0.7, cy + sz * 1.1);
                 } else {
-                    path.moveTo(cx - size, cy - size * 0.6);
-                    path.lineTo(cx + size, cy - size * 0.6);
-                    path.lineTo(cx, cy + size * 0.9);
+                    path.moveTo(cx - sz * 1.1, cy - sz * 0.7);
+                    path.lineTo(cx + sz * 1.1, cy - sz * 0.7);
+                    path.lineTo(cx, cy + sz * 0.9);
                 }
                 path.closeSubpath();
                 painter.setRenderHint(QPainter::Antialiasing, true);
-                painter.fillPath(path, dim);
+                painter.fillPath(path, isHovered ? textCol : dim);
                 painter.setRenderHint(QPainter::Antialiasing, false);
             }
         }

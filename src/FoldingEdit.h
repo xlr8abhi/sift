@@ -68,6 +68,7 @@ private:
 
     void paintGutter(QPaintEvent *event);
     int gutterWidth() const;
+    int foldColLeft() const;
     void toggle(int startBlock);
     void applyVisibility();
     void computeFolds();
