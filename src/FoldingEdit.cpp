@@ -88,7 +88,7 @@ int FoldingEdit::lineSpacing()
     if (s_lineSpacing < 0) {
         QSettings settings(QSettings::IniFormat, QSettings::UserScope, "sift", "sift");
         s_lineSpacing = settings.value("line_spacing", 0).toInt();
-        if (s_lineSpacing < 0 || s_lineSpacing > 30)
+        if (s_lineSpacing < 0 || s_lineSpacing > 60)
             s_lineSpacing = 0;
     }
     return s_lineSpacing;
@@ -96,7 +96,7 @@ int FoldingEdit::lineSpacing()
 
 void FoldingEdit::setLineSpacing(int spacing)
 {
-    s_lineSpacing = qBound(0, spacing, 30);
+    s_lineSpacing = qBound(0, spacing, 60);
     QSettings settings(QSettings::IniFormat, QSettings::UserScope, "sift", "sift");
     settings.setValue("line_spacing", s_lineSpacing);
     for (FoldingEdit *edit : s_instances) {

@@ -379,7 +379,7 @@ MainWindow::MainWindow(QWidget *parent)
     layoutBody->addLayout(row(tr("Wrap long lines"), m_wrapSwitch));
     layoutBody->addWidget(note(tr("Alt+Z")));
 
-    static const QList<int> lineSpacings = {0, 4, 8, 14};
+    static const QList<int> lineSpacings = {0, 8, 16, 28};
     auto *spacingLabel = new QLabel(tr("Line height"));
     spacingLabel->setObjectName("fieldLabel");
     auto *spacingBar = new Segmented({tr("Compact"), tr("Normal"), tr("Relaxed"), tr("Spacious")});

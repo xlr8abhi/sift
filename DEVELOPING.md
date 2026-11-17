@@ -396,7 +396,7 @@ sections: Appearance, Layout, Data, Help.
 - **Side by side** and **Wrap long lines** are `Switch`es bound both ways to the View menu actions
   (`Ctrl+\`, `Alt+Z`), so menu, shortcut and panel always agree. Wrap is now saved as `wrap` in
   `sift.ini` (new key, default off); older files without it load as before.
-- **Line height** is a `Segmented` control (Compact 0px, Normal 4px, Relaxed 8px, Spacious 14px)
+- **Line height** is a `Segmented` control (Compact 0px, Normal 8px, Relaxed 16px, Spacious 28px)
   under Layout settings that adjusts the vertical distance and leading between lines in the Pretty and Raw tabs.
   Saved as `line_spacing` in `sift.ini` (default 0px) and propagated live across all open `FoldingEdit`
   instances via `FoldingEdit::setLineSpacing` and a custom `QPlainTextDocumentLayout` subclass (`FoldingLayout`).
