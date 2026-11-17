@@ -155,10 +155,14 @@ FoldingEdit::FoldingEdit(QWidget *parent)
     m_pathTimer.setSingleShot(true);
     m_pathTimer.setInterval(120);
     connect(&m_pathTimer, &QTimer::timeout, this, [this] {
-        updatePathUnderMouse();
+        if (m_enabled)
+            updatePathUnderMouse();
         m_scrolling = false;
         if (m_onScrolling)
             m_onScrolling(false);
+        viewport()->update();
+        if (m_gutter)
+            m_gutter->update();
     });
     m_tipTimer.setSingleShot(true);
     m_tipTimer.setInterval(120); // Qt's default is 700 ms; closing is left untouched
@@ -175,19 +179,18 @@ FoldingEdit::FoldingEdit(QWidget *parent)
             viewport()->update();
         }
     });
-    connect(this, &QPlainTextEdit::cursorPositionChanged, this, [this] { reportPath(textCursor().blockNumber()); });
     connect(this, &QPlainTextEdit::blockCountChanged, this, [this] { updateGutterWidth(); });
-    // The base class works out which rectangle to repaint from its whole-line offset, so with the text
-    // resting between lines (m_shift) that rectangle is off by a few pixels and only a strip of a
-    // changed selection was redrawn. Repaint the whole viewport then.
+    // Repaint both viewport and gutter on selection or cursor position changes
     auto repaintAll = [this] {
-        if (m_shift != 0) {
-            viewport()->update();
+        viewport()->update();
+        if (m_gutter)
             m_gutter->update();
-        }
     };
     connect(this, &QPlainTextEdit::selectionChanged, this, repaintAll);
-    connect(this, &QPlainTextEdit::cursorPositionChanged, this, repaintAll);
+    connect(this, &QPlainTextEdit::cursorPositionChanged, this, [this, repaintAll] {
+        reportPath(textCursor().blockNumber());
+        repaintAll();
+    });
     connect(this, &QPlainTextEdit::updateRequest, this, [this, repaintAll](const QRect &rect, int dy) {
         repaintAll();
         if (dy)
@@ -475,13 +478,37 @@ void FoldingEdit::paintGutter(QPaintEvent *event)
     const int hoveredBlock = gutterWidget ? gutterWidget->hoverBlock() : -1;
     const bool onFoldHover = gutterWidget ? gutterWidget->hoverOnFold() : false;
 
+    const int activeBlock = textCursor().blockNumber();
+    const bool showActive = !m_scrolling && (activeBlock >= 0) && (blockCount() > 0);
+
     QTextBlock block = firstVisibleBlock();
     qreal top = blockBoundingGeometry(block).translated(origin()).top();
     while (block.isValid() && top <= event->rect().bottom()) {
         const qreal height = blockBoundingRect(block).height();
         if (block.isVisible() && top + height >= event->rect().top()) {
             const int n = block.blockNumber();
-            painter.setPen(dim);
+            const bool isActive = showActive && (n == activeBlock);
+
+            if (isActive) {
+                const qreal rx = kGutterPadLeft - 4;
+                const QRectF bandRect(rx, top, m_gutter->width() - rx, height);
+                QPainterPath leftBand;
+                leftBand.moveTo(bandRect.right(), bandRect.top());
+                leftBand.lineTo(bandRect.left() + 6, bandRect.top());
+                leftBand.quadTo(bandRect.left(), bandRect.top(), bandRect.left(), bandRect.top() + 6);
+                leftBand.lineTo(bandRect.left(), bandRect.bottom() - 6);
+                leftBand.quadTo(bandRect.left(), bandRect.bottom(), bandRect.left() + 6, bandRect.bottom());
+                leftBand.lineTo(bandRect.right(), bandRect.bottom());
+                leftBand.closeSubpath();
+
+                QColor bandColor = palette().color(QPalette::Text);
+                bandColor.setAlpha(20);
+                painter.setRenderHint(QPainter::Antialiasing, true);
+                painter.fillPath(leftBand, bandColor);
+                painter.setRenderHint(QPainter::Antialiasing, false);
+            }
+
+            painter.setPen(isActive ? textCol : dim);
             painter.drawText(QRectF(numberX, top, digitsWidth, fm.height()), Qt::AlignRight | Qt::AlignVCenter,
                              QString::number(n + 1));
 
@@ -648,6 +675,21 @@ void FoldingEdit::paintEvent(QPaintEvent *event)
 
     QPointF offset = origin();
     painter.setBrushOrigin(offset);
+
+    const int activeBlock = textCursor().blockNumber();
+    const bool showActive = !m_scrolling && (activeBlock >= 0) && (blockCount() > 0);
+    if (showActive) {
+        const QTextBlock ab = document()->findBlockByNumber(activeBlock);
+        if (ab.isValid() && ab.isVisible()) {
+            const QRectF r = blockBoundingRect(ab).translated(offset);
+            if (r.bottom() >= area.top() && r.top() <= area.bottom()) {
+                QColor bandColor = palette().color(QPalette::Text);
+                bandColor.setAlpha(20);
+                painter.fillRect(QRectF(0, r.top(), area.width(), r.height()), bandColor);
+            }
+        }
+    }
+
     paintMatches(painter, false);
     const QAbstractTextDocumentLayout::PaintContext context = getPaintContext();
     QTextBlock block = firstVisibleBlock();
@@ -723,7 +765,7 @@ void FoldingEdit::paintEvent(QPaintEvent *event)
     paintGuides(painter);
 
     // Hovered key: a soft band across its line
-    if (m_hoverBlock >= 0) {
+    if (m_hoverBlock >= 0 && (!showActive || m_hoverBlock != activeBlock)) {
         const QTextBlock block = document()->findBlockByNumber(m_hoverBlock);
         if (block.isValid() && block.isVisible()) {
             const QRectF rect = blockBoundingGeometry(block).translated(origin());
@@ -1064,12 +1106,13 @@ void FoldingEdit::setScrollPixels(qreal pixels)
 // Only looked at once the scrolling has stopped (every scroll step restarts the timer), not on each frame.
 void FoldingEdit::pathUnderMouse()
 {
-    if (!m_enabled)
-        return;
     if (!m_scrolling) {
         m_scrolling = true;
         if (m_onScrolling)
             m_onScrolling(true); // the path bar goes blank while the text is moving
+        viewport()->update();
+        if (m_gutter)
+            m_gutter->update();
     }
     m_pathTimer.start();
 }
