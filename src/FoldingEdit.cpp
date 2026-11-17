@@ -172,24 +172,11 @@ FoldingEdit::FoldingEdit(QWidget *parent)
             m_gutter->update();
     });
     m_tipTimer.setSingleShot(true);
-    m_tipTimer.setInterval(120); // Qt's default is 700 ms; closing is left untouched
+    m_tipTimer.setInterval(120); // short opening delay
     connect(&m_tipTimer, &QTimer::timeout, this, [this] {
         if (m_hoverBlock >= 0 && !m_hoverText.isEmpty()) {
-            const QTextBlock block = document()->findBlockByNumber(m_hoverBlock);
-            if (block.isValid() && block.isVisible()) {
-                const QRectF blockGeom = blockBoundingGeometry(block).translated(origin());
-                const QPoint mouseLocal = viewport()->mapFromGlobal(QCursor::pos());
-                // Position sleekly above the hovered line so it never blocks the code below
-                QPoint globalTip;
-                if (blockGeom.top() >= 24) {
-                    globalTip = viewport()->mapToGlobal(QPoint(mouseLocal.x(), int(blockGeom.top()) - 22));
-                } else {
-                    globalTip = viewport()->mapToGlobal(QPoint(mouseLocal.x() + 16, int(blockGeom.bottom()) + 2));
-                }
-                QToolTip::showText(globalTip, m_hoverText, viewport(), blockGeom.toRect());
-            } else {
-                QToolTip::showText(QCursor::pos(), m_hoverText, viewport());
-            }
+            m_showHoverBadge = true;
+            viewport()->update();
         }
     });
     connect(verticalScrollBar(), &QScrollBar::valueChanged, this, [this] {
@@ -802,60 +789,117 @@ void FoldingEdit::paintEvent(QPaintEvent *event)
         }
     }
 
-    if (m_collapsed.isEmpty())
-        return;
+    if (!m_collapsed.isEmpty()) {
+        painter.setRenderHint(QPainter::Antialiasing, true);
+        QColor fill = palette().color(QPalette::Text);
+        fill.setAlpha(36);
+        QColor ink = palette().color(QPalette::Text);
+        ink.setAlpha(170);
+        const QTextCursor sel = textCursor();
 
-    painter.setRenderHint(QPainter::Antialiasing, true);
-    QColor fill = palette().color(QPalette::Text);
-    fill.setAlpha(36);
-    QColor ink = palette().color(QPalette::Text);
-    ink.setAlpha(170);
-    const QTextCursor sel = textCursor();
+        for (int start : std::as_const(m_collapsed)) {
+            const QTextBlock block = document()->findBlockByNumber(start);
+            if (!block.isValid() || !block.isVisible())
+                continue;
+            const QRectF rect = blockBoundingGeometry(block).translated(origin());
+            if (rect.bottom() < 0 || rect.top() > viewport()->height())
+                continue;
 
-    for (int start : std::as_const(m_collapsed)) {
-        const QTextBlock block = document()->findBlockByNumber(start);
-        if (!block.isValid() || !block.isVisible())
-            continue;
-        const QRectF rect = blockBoundingGeometry(block).translated(origin());
-        if (rect.bottom() < 0 || rect.top() > viewport()->height())
-            continue;
+            QTextLayout *layout = block.layout();
+            const QTextLine last = layout->lineAt(layout->lineCount() - 1);
+            const qreal x = contentOffset().x() + last.cursorToX(block.text().size()) + 4;
+            const qreal y = rect.top() + last.y();
 
-        QTextLayout *layout = block.layout();
-        const QTextLine last = layout->lineAt(layout->lineCount() - 1);
-        const qreal x = contentOffset().x() + last.cursorToX(block.text().size()) + 4;
-        const qreal y = rect.top() + last.y();
+            const QString closer = document()->findBlockByNumber(m_end.value(start)).text().trimmed();
+            int indent = 0;
+            while (indent < block.text().size() && block.text().at(indent) == QLatin1Char(' '))
+                ++indent;
+            const int children = countChildren(start, indent);
+            const QString label = children > 0 ? QStringLiteral("… %1").arg(children) : QStringLiteral("…");
+            const QRectF pill(x, y + 1, fm.horizontalAdvance(label) + 10, fm.height() - 2);
+            const qreal right = pill.right() + 4 + fm.horizontalAdvance(closer);
 
-        const QString closer = document()->findBlockByNumber(m_end.value(start)).text().trimmed();
-        int indent = 0;
-        while (indent < block.text().size() && block.text().at(indent) == QLatin1Char(' '))
-            ++indent;
-        const int children = countChildren(start, indent);
-        const QString label = children > 0 ? QStringLiteral("… %1").arg(children) : QStringLiteral("…");
-        const QRectF pill(x, y + 1, fm.horizontalAdvance(label) + 10, fm.height() - 2);
-        const qreal right = pill.right() + 4 + fm.horizontalAdvance(closer);
+            // The hidden lines are part of the selection when it runs past this line's
+            // end: extend the selection colour over the "…" marker and the closer too
+            const int lineEnd = block.position() + block.length() - 1;
+            const bool selected = sel.hasSelection() && sel.selectionStart() <= lineEnd && sel.selectionEnd() > lineEnd;
+            if (selected) {
+                painter.setPen(Qt::NoPen);
+                painter.setBrush(palette().color(QPalette::Highlight));
+                painter.drawRect(QRectF(x - 4, y, right - x + 4 + 2, fm.height()));
+            }
 
-        // The hidden lines are part of the selection when it runs past this line's
-        // end: extend the selection colour over the "…" marker and the closer too
-        const int lineEnd = block.position() + block.length() - 1;
-        const bool selected = sel.hasSelection() && sel.selectionStart() <= lineEnd && sel.selectionEnd() > lineEnd;
-        if (selected) {
             painter.setPen(Qt::NoPen);
-            painter.setBrush(palette().color(QPalette::Highlight));
-            painter.drawRect(QRectF(x - 4, y, right - x + 4 + 2, fm.height()));
+            painter.setBrush(selected ? palette().color(QPalette::HighlightedText).darker(100) : fill);
+            if (selected) {
+                QColor f = palette().color(QPalette::HighlightedText);
+                f.setAlpha(50);
+                painter.setBrush(f);
+            }
+            painter.drawRoundedRect(pill, 4, 4);
+            painter.setPen(selected ? palette().color(QPalette::HighlightedText) : ink);
+            painter.drawText(pill, Qt::AlignCenter, label);
+            painter.drawText(QPointF(pill.right() + 4, y + fm.ascent()), closer);
+            m_pills.insert(start, pill.toAlignedRect());
         }
+    }
 
-        painter.setPen(Qt::NoPen);
-        painter.setBrush(selected ? palette().color(QPalette::HighlightedText).darker(100) : fill);
-        if (selected) {
-            QColor f = palette().color(QPalette::HighlightedText);
-            f.setAlpha(50);
-            painter.setBrush(f);
+    // Floating compact pill showing key/item count
+    if (m_showHoverBadge && m_hoverBlock >= 0 && !m_hoverText.isEmpty()) {
+        const QTextBlock block = document()->findBlockByNumber(m_hoverBlock);
+        if (block.isValid() && block.isVisible()) {
+            const QRectF blockGeom = blockBoundingGeometry(block).translated(origin());
+            if (blockGeom.bottom() >= area.top() && blockGeom.top() <= area.bottom()) {
+                QFont badgeFont = font();
+                badgeFont.setPointSizeF(qMax(9.0, font().pointSizeF() - 0.5));
+                badgeFont.setWeight(QFont::DemiBold);
+                const QFontMetricsF bfm(badgeFont);
+                const qreal textW = bfm.horizontalAdvance(m_hoverText);
+                const qreal textH = bfm.height();
+
+                const qreal padH = 8.0;
+                const qreal padV = 3.0;
+                const qreal badgeW = textW + padH * 2.0;
+                const qreal badgeH = textH + padV * 2.0;
+
+                qreal bx = m_hoverPos.x() - badgeW / 2.0;
+                bx = qBound(6.0, bx, area.width() - badgeW - 6.0);
+
+                qreal by = blockGeom.top() - badgeH - 3.0;
+                if (by < 4.0) {
+                    by = blockGeom.bottom() + 3.0;
+                }
+
+                const QRectF badgeRect(bx, by, badgeW, badgeH);
+
+                painter.save();
+                painter.setRenderHint(QPainter::Antialiasing, true);
+
+                // Subtle shadow
+                QColor shadow(0, 0, 0, 90);
+                painter.setPen(Qt::NoPen);
+                painter.setBrush(shadow);
+                painter.drawRoundedRect(badgeRect.translated(0, 1.5), 4.0, 4.0);
+
+                // Background: sleek dark surface from theme
+                QColor bg = palette().color(QPalette::Window);
+                bg.setAlpha(245);
+                painter.setBrush(bg);
+
+                // 1px subtle border
+                QColor borderCol = palette().color(QPalette::Text);
+                borderCol.setAlpha(60);
+                painter.setPen(QPen(borderCol, 1.0));
+                painter.drawRoundedRect(badgeRect, 4.0, 4.0);
+
+                // Readable text
+                painter.setFont(badgeFont);
+                painter.setPen(palette().color(QPalette::Text));
+                painter.drawText(badgeRect, Qt::AlignCenter, m_hoverText);
+
+                painter.restore();
+            }
         }
-        painter.drawRoundedRect(pill, 4, 4);
-        painter.setPen(selected ? palette().color(QPalette::HighlightedText) : ink);
-        painter.drawText(pill, Qt::AlignCenter, label);
-        painter.drawText(QPointF(pill.right() + 4, y + fm.ascent()), closer);
-        m_pills.insert(start, pill.toAlignedRect());
     }
 }
 
@@ -972,6 +1016,7 @@ bool FoldingEdit::viewportEvent(QEvent *event)
 void FoldingEdit::clearHover()
 {
     m_tipTimer.stop();
+    m_showHoverBadge = false;
     QToolTip::hideText();
     if (m_hoverBlock != -1) {
         m_hoverBlock = -1;
@@ -1023,12 +1068,19 @@ void FoldingEdit::mouseMoveEvent(QMouseEvent *event)
     bool isArray = false;
     const int count = containerCountAt(event->position().toPoint(), &block, &isArray);
     const int hovered = count >= 0 ? block : -1;
-    if (hovered == m_hoverBlock)
+    if (hovered == m_hoverBlock) {
+        if (hovered >= 0) {
+            m_hoverPos = event->position().toPoint();
+            if (m_showHoverBadge)
+                viewport()->update();
+        }
         return;
+    }
     clearHover();
     if (hovered < 0)
         return;
     m_hoverBlock = hovered;
+    m_hoverPos = event->position().toPoint();
     m_hoverText = countText(count, isArray);
     m_tipTimer.start();
     viewport()->update();

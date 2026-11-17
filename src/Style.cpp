@@ -166,7 +166,7 @@ void install()
 
     QString css = R"(
 QMainWindow { background: %WIN%; }
-QToolTip { background: %WIN%; color: %TX%; border: 1px solid %LN2%; border-radius: 4px; padding: 2px 7px; font-size: 11px; }
+QToolTip { background: %WIN%; color: %TX%; border: 1px solid %LN2%; border-radius: 4px; padding: 4px 8px; }
 QMenu { background: %WIN%; border: 1px solid %LN%; }
 QStatusBar { background: %WIN%; color: %DM%; border-top: 1px solid %LN%; }
 QStatusBar::item { border: none; }

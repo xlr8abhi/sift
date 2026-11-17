@@ -95,8 +95,10 @@ private:
     int m_currentMatch = -1;
     QHash<int, int> m_end;       // fold start line -> closing line
     QSet<int> m_collapsed;       // start lines currently collapsed
-    int m_hoverBlock = -1;       // line whose key is hovered (highlighted), or -1
-    QString m_hoverText;         // tooltip text pending for that line
+    int m_hoverBlock = -1;       // line whose key is hovered, or -1
+    QString m_hoverText;         // text for the hover badge
+    bool m_showHoverBadge = false;
+    QPoint m_hoverPos;           // mouse position for the floating badge
     QTimer m_pathTimer;          // fires 120 ms after the last scroll step
     QTimer m_tipTimer;           // short opening delay of the tooltip
     QHash<int, int> m_counts;    // fold start line -> number of top-level children (cache)
