@@ -403,7 +403,7 @@ sections: Appearance, Layout, Data, Help.
   under Layout settings that adjusts the vertical distance and leading between lines in the Pretty and Raw tabs.
   Saved as `line_spacing` in `sift.ini` (default 0px) and propagated live across all open `FoldingEdit`
   instances via `FoldingEdit::setLineSpacing` and a custom `QPlainTextDocumentLayout` subclass (`FoldingLayout`).
-- **Data** shows the history count (set in `rebuildHistory`), Open folder (`openHistoryFolder`, also
+- **Data** shows the history count (set in `rebuildHistory`), bookmarks count (set in `rebuildBookmarks`), and Open folder links (`openHistoryFolder`, `openBookmarkFolder`, also
   used by the File menu). There is deliberately no Clear button here (too destructive for a
   settings page); Clear lives only in the File menu ("Clear history…", with a confirm dialog).
 - **Reset font to defaults** resets size and weight only. It does not touch the theme or toggles.

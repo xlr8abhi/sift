@@ -47,6 +47,7 @@ private:
 
     void buildMenus();
     void openHistoryFolder();
+    void openBookmarkFolder();
     void clearHistory();
     void showShortcuts();
     void openThemePicker();
@@ -94,4 +95,5 @@ private:
     Switch *m_wrapSwitch = nullptr;
     ThemeRow *m_themeRow = nullptr;
     QLabel *m_dataCount = nullptr;
+    QLabel *m_bookmarkDataCount = nullptr;
 };

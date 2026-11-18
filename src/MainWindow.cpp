@@ -457,6 +457,14 @@ MainWindow::MainWindow(QWidget *parent)
     dataLinks->addStretch(1);
     dataBody->addLayout(dataLinks);
 
+    m_bookmarkDataCount = new QLabel;
+    m_bookmarkDataCount->setObjectName("meta");
+    dataBody->addLayout(row(tr("Bookmark"), m_bookmarkDataCount));
+    auto *bmLinks = new QHBoxLayout;
+    bmLinks->addWidget(link(tr("Open folder"), "linkButton", &MainWindow::openBookmarkFolder));
+    bmLinks->addStretch(1);
+    dataBody->addLayout(bmLinks);
+
     // Help
     section(tr("HELP"));
     auto *helpBody = body();
@@ -846,6 +854,7 @@ void MainWindow::buildMenus()
     add(file, tr("Bookmark tab…"), seq("Ctrl+D"), [this] { bookmarkTab(m_tabs->currentIndex()); });
     file->addSeparator();
     add(file, tr("Open history folder"), {}, &MainWindow::openHistoryFolder);
+    add(file, tr("Open bookmark folder"), {}, &MainWindow::openBookmarkFolder);
     add(file, tr("Clear history…"), {}, &MainWindow::clearHistory);
     file->addSeparator();
     add(file, tr("&Quit"), stdKey(QKeySequence::Quit), [] { QApplication::quit(); });
@@ -937,6 +946,13 @@ void MainWindow::openHistoryFolder()
 {
     QDir().mkpath(m_store.dir());
     QDesktopServices::openUrl(QUrl::fromLocalFile(m_store.dir()));
+}
+
+void MainWindow::openBookmarkFolder()
+{
+    const QString dir = QFileInfo(m_bookmarkStore.path()).absolutePath();
+    QDir().mkpath(dir);
+    QDesktopServices::openUrl(QUrl::fromLocalFile(dir));
 }
 
 void MainWindow::clearHistory()
@@ -1241,6 +1257,8 @@ void MainWindow::rebuildBookmarks()
 {
     m_bookmarkTree->clear();
     const auto list = m_bookmarkStore.loadAll();
+    if (m_bookmarkDataCount)
+        m_bookmarkDataCount->setText(list.size() == 1 ? tr("1 bookmark") : tr("%1 bookmarks").arg(list.size()));
     for (const auto &bm : list) {
         const QString method = bm.request.value("method").toString();
         const QString url = bm.request.value("url").toString();
