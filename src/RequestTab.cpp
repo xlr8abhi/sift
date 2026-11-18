@@ -951,7 +951,9 @@ RequestTab::RequestTab(QWidget *parent)
     connect(prev, &QToolButton::clicked, this, [this] { stepMatch(-1); });
     connect(next, &QToolButton::clicked, this, [this] { stepMatch(1); });
     connect(close, &QToolButton::clicked, this, &RequestTab::closeSearch);
-    connect(m_tabs, &QTabWidget::currentChanged, this, [this] {
+    connect(m_tabs, &QTabWidget::currentChanged, this, [this](int index) {
+        if (m_tabs->widget(index) == m_render)
+            ensureRenderLoaded();
         updateSearch(false);
         updatePathBar();
     });
@@ -1025,6 +1027,29 @@ void RequestTab::abortRenderImages()
         image->deleteLater();
     }
     m_renderImages.clear();
+}
+
+static QString prepareHtmlForRender(QString html)
+{
+    // QTextBrowser does not support SVG markup, but parses all elements and attributes,
+    // which causes severe CPU stalls and massive memory allocations on modern SVG-heavy pages.
+    if (html.contains("<svg", Qt::CaseInsensitive)) {
+        static const QRegularExpression svgRegex(R"re(<svg\b[^>]*>.*?</svg>)re",
+                                                 QRegularExpression::DotMatchesEverythingOption | QRegularExpression::CaseInsensitiveOption);
+        html.remove(svgRegex);
+    }
+    return html;
+}
+
+void RequestTab::ensureRenderLoaded()
+{
+    if (m_renderLoaded || m_renderHtml.isEmpty())
+        return;
+    m_renderLoaded = true;
+    const QString prepared = prepareHtmlForRender(m_renderHtml);
+    m_render->document()->setBaseUrl(m_renderBase);
+    m_render->setHtml(prepared);
+    loadRenderStyles(prepared);
 }
 
 void RequestTab::loadRenderStyles(const QString &html)
@@ -1675,6 +1700,10 @@ void RequestTab::send()
     m_timer.start();
     m_pending = requestJson();
     m_cancelled = false;
+    abortRenderImages();
+    m_renderLoaded = false;
+    m_renderHtml.clear();
+    m_render->clear();
     setBadge(tr("Sending…"), BadgeKind::Pending);
     clearMeta();
     setSending(true);
@@ -1712,6 +1741,10 @@ void RequestTab::cancel()
 
     setSending(false);
     clearMeta();
+    abortRenderImages();
+    m_renderLoaded = false;
+    m_renderHtml.clear();
+    m_render->clear();
     m_metaMs = m_timer.elapsed();
     updateMeta();
     m_cancelled = true;
@@ -1748,6 +1781,8 @@ void RequestTab::onFinished(QNetworkReply *reply)
         const QString message = reply->errorString();
         setHighlighting(false, false);
         abortRenderImages();
+        m_renderLoaded = false;
+        m_renderHtml.clear();
         m_render->clear();
         m_tabs->setTabVisible(3, false);
         m_pretty->setPlainText(message);
@@ -1791,13 +1826,9 @@ void RequestTab::onFinished(QNetworkReply *reply)
         && (contentType.contains("html") || head.startsWith("<!doctype html") || head.startsWith("<html"));
     m_renderBase = reply->url();
     abortRenderImages();
-    if (renderable) {
-        m_render->document()->setBaseUrl(m_renderBase);
-        m_render->setHtml(rawText);
-        loadRenderStyles(rawText);
-    } else {
-        m_render->clear();
-    }
+    m_renderLoaded = false;
+    m_renderHtml = renderable ? rawText : QString();
+    m_render->clear();
     m_tabs->setTabVisible(3, renderable);
 
     const int generation = ++m_prettyGeneration;
@@ -1829,9 +1860,7 @@ void RequestTab::onFinished(QNetworkReply *reply)
             m_pretty->setPlainText(prettyHtml(rawText));
             m_pretty->resetFolds(false);
         } else {
-            // For larger HTML/XML, populate immediately with rawText,
-            // and format in a background worker so lines are short and scrolling never lags with wrap off.
-            m_pretty->setPlainText(rawText);
+            m_pretty->setPlainText(chunkLongLines(rawText));
             m_pretty->resetFolds(false);
             QThreadPool::globalInstance()->start([this, rawText, generation]() {
                 const QString formatted = prettyHtml(rawText);

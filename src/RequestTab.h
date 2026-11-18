@@ -94,6 +94,7 @@ private:
     void fetchRenderImage(const QUrl &url);
     void abortRenderImages();
     void loadRenderStyles(const QString &html);
+    void ensureRenderLoaded();
     void onUrlEdited(const QString &text);
     void onParamsChanged();
     void applySplitSizes();
@@ -155,6 +156,8 @@ private:
     QUrl m_renderBase;
     int m_renderGeneration = 0;
     int m_prettyGeneration = 0;
+    bool m_renderLoaded = false;
+    QString m_renderHtml;
     QSet<QUrl> m_renderRequested;
     QList<QNetworkReply *> m_renderImages;
     QPlainTextEdit *m_raw;

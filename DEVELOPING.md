@@ -308,8 +308,12 @@ To make zooming instant and silky smooth in both tabs:
   headers so QNAM can manage supported compression, and `onFinished()` runs `decompressIfNeeded()`
   (via `zlib`, auto-detecting gzip `0x1f8b` and zlib headers) as a fallback so compressed payloads
   are always decoded cleanly into readable text and JSON.
-- **Size caps.** Highlighting and the Render tab are skipped above 10 MiB
+- **Size caps & lazy HTML rendering.** Highlighting and the Render tab are skipped above 10 MiB
   (`kMaxHighlightBytes`). When skipped, an explicit badge `(plain text > 10MB)` is displayed.
+  HTML rendering in `QTextBrowser` is loaded lazily on demand (`ensureRenderLoaded()`) only when the
+  user switches to the Render tab, eliminating multi-second main-thread stalls when receiving responses.
+  Furthermore, `prepareHtmlForRender()` strips unsupported inline `<svg>` blocks, preventing Qt's rich text
+  layout engine from choking and exhausting memory on thousands of unrenderable SVG path coordinates.
 - **Long-line safety clamp.** Minified documents (e.g. single-line hydration payloads or embedded
   geoJSON scripts) can place hundreds of thousands of characters on a single block. Both
   `HtmlHighlighter` and `JsonHighlighter` clamp token highlighting to 3,000 characters per block
