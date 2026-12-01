@@ -47,7 +47,7 @@ sift is shaped around that loop:
   so you can copy it back out.
 - **Responses** are pretty-printed, syntax-highlighted, foldable, searchable, and
   also available raw, as headers, and (for HTML) rendered.
-- **History** is kept automatically and is filterable with `Ctrl+K`.
+- **History** is kept automatically and is filterable with `Ctrl+H`.
 - **Tabs** are independent (each has its own cookies) and survive a restart.
 - **Cancel** a slow request with `Esc`.
 

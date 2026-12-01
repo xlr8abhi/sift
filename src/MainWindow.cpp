@@ -203,7 +203,7 @@ MainWindow::MainWindow(QWidget *parent)
     m_historyTitle->setObjectName("panelTitle");
     m_filter = new QLineEdit;
     m_filter->setObjectName("filter");
-    m_filter->setPlaceholderText(tr("Filter…  Ctrl+K"));
+    m_filter->setPlaceholderText(tr("Filter…  Ctrl+H"));
     m_filter->setClearButtonEnabled(true);
     m_filter->installEventFilter(this);
     m_historyTree = new HistoryTree;
@@ -864,17 +864,10 @@ void MainWindow::buildMenus()
     add(view, tr("Previous tab"), {QKeySequence("Ctrl+PgUp"), QKeySequence("Ctrl+Shift+Tab")},
         [this] { stepTab(-1); });
     view->addSeparator();
-    add(view, tr("Toggle sidebar"), seq("Ctrl+B"), &MainWindow::toggleSidebar);
+    add(view, tr("Toggle sidebar"), {}, &MainWindow::toggleSidebar);
+    add(view, tr("Toggle history"), seq("Ctrl+H"), &MainWindow::toggleHistory);
+    add(view, tr("Toggle bookmarks"), seq("Ctrl+B"), &MainWindow::toggleBookmarks);
     add(view, tr("Settings"), seq("Ctrl+,"), &MainWindow::toggleSettings);
-    add(view, tr("Filter history"), seq("Ctrl+K"), &MainWindow::focusFilter);
-    add(view, tr("Bookmarks"), seq("Ctrl+Shift+B"), [this] {
-        m_sideContainer->show();
-        m_panels->setCurrentIndex(1);
-        if (m_bookmarksButton)
-            m_bookmarksButton->setChecked(true);
-        m_bookmarkFilter->setFocus();
-        m_bookmarkFilter->selectAll();
-    });
 
     QAction *sideBySide = view->addAction(tr("Side by side"));
     sideBySide->setShortcut(QKeySequence("Ctrl+\\"));
@@ -992,11 +985,10 @@ void MainWindow::showShortcuts()
         {"Next / previous match", "Enter / Shift+Enter"},
         {"Close search / cancel the running request", "Esc"},
         {"Wrap lines", "Alt+Z"},
-        {"Toggle sidebar", "Ctrl+B"},
+        {"Toggle history", "Ctrl+H"},
+        {"Toggle bookmarks", "Ctrl+B"},
         {"Toggle settings", "Ctrl+,"},
         {"Side by side or stacked", "Ctrl+\\"},
-        {"Filter history", "Ctrl+K"},
-        {"Bookmarks sidepanel", "Ctrl+Shift+B"},
         {"Open history item (in a new tab if this one is in use)", "Enter or click"},
         {"Open history item in a new tab", "Shift+Enter or Shift+click"},
         {"Theme picker", "Alt+T"},
@@ -1135,6 +1127,29 @@ void MainWindow::applyHistoryFilter()
 void MainWindow::toggleSidebar()
 {
     m_sideContainer->setVisible(!m_sideContainer->isVisible());
+}
+
+void MainWindow::toggleHistory()
+{
+    if (m_sideContainer->isVisible() && m_panels->currentIndex() == 0) {
+        m_sideContainer->hide();
+        return;
+    }
+    focusFilter();
+}
+
+void MainWindow::toggleBookmarks()
+{
+    if (m_sideContainer->isVisible() && m_panels->currentIndex() == 1) {
+        m_sideContainer->hide();
+        return;
+    }
+    m_sideContainer->show();
+    m_panels->setCurrentIndex(1);
+    if (m_bookmarksButton)
+        m_bookmarksButton->setChecked(true);
+    m_bookmarkFilter->setFocus();
+    m_bookmarkFilter->selectAll();
 }
 
 void MainWindow::toggleSettings()

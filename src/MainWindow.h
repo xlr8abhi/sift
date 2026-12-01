@@ -59,6 +59,8 @@ private:
     void recolorHistory();
     void applyHistoryFilter();
     void toggleSidebar();
+    void toggleHistory();
+    void toggleBookmarks();
     void toggleSettings();
     void focusFilter();
 
