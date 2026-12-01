@@ -45,8 +45,9 @@ Most modern API clients (Postman, Insomnia, HTTPie Desktop) are heavy Electron a
 - **Multiple Response Views:**
   - **Pretty:** JSON formatting preserving exact server key ordering and number representations, with folding, item counts, indent guides, and instant JSON path copying (`Ctrl+Alt+C`).
   - **Raw:** High-performance unformatted text view.
-  - **Headers:** Clean two-column table view and raw HTTP headers with quick filtering.
+  - **Headers:** Clean two-column table view and raw HTTP headers with quick filtering, plus a **Redirects** section showing intermediate hops (`301/302 → Location`) and `Set-Cookie` headers when a request bounces.
   - **Render:** Fast CSS2-compatible HTML/XML preview with background asset fetching.
+- **Save Response to Disk (`Ctrl+S`):** Save raw or formatted JSON/HTML/XML responses straight to disk, remembering your last folder and `Raw` preference with inline overwrite confirmation.
 - **Instant Search:** Full-text `Ctrl+F` search across responses with instant highlight match stepping (`Enter` / `Shift+Enter`).
 - **Flexible Layout:** Toggle between stacked and side-by-side request/response panes (`Ctrl+\`).
 - **Word Wrap:** Instant toggle with `Alt+Z`.
@@ -66,13 +67,16 @@ sift is designed to be fully driven without touching the mouse. Press <kbd>F1</k
 | --- | --- |
 | <kbd>Ctrl</kbd> + <kbd>Enter</kbd> | Send request |
 | <kbd>Ctrl</kbd> + <kbd>L</kbd> | Focus URL bar (paste cURL here to import) |
-| <kbd>Ctrl</kbd> + <kbd>K</kbd> | Focus History search filter |
+| <kbd>Ctrl</kbd> + <kbd>H</kbd> | Toggle **History** panel & focus filter |
+| <kbd>Ctrl</kbd> + <kbd>B</kbd> | Toggle **Bookmarks** panel & focus filter |
+| <kbd>Ctrl</kbd> + <kbd>,</kbd> | Toggle **Settings** panel |
 | <kbd>Esc</kbd> | Cancel running request / Close search |
 | <kbd>Alt</kbd> + <kbd>1</kbd> | Switch to **Pretty** view |
 | <kbd>Alt</kbd> + <kbd>2</kbd> | Switch to **Raw** view |
 | <kbd>Alt</kbd> + <kbd>3</kbd> | Switch to **Headers** view |
 | <kbd>Alt</kbd> + <kbd>4</kbd> | Switch to **Render** (HTML) view |
 | <kbd>Ctrl</kbd> + <kbd>F</kbd> | Search in response |
+| <kbd>Ctrl</kbd> + <kbd>S</kbd> | Save response to disk (raw or formatted) |
 | <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>C</kbd> | Copy response body |
 | <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>C</kbd> | Copy JSON path of current line |
 | <kbd>Alt</kbd> + <kbd>Z</kbd> | Toggle line wrapping |
@@ -157,9 +161,10 @@ sift/
     ├── ResponseWidgets.* # Kinetic smooth scrolling, path bar & buttons
     ├── JsonFormat.*      # Key-order preserving JSON formatter
     ├── HtmlFormat.*      # Background HTML/XML re-indenter
-    ├── CurlParser.*      # cURL import parser
-    ├── HistoryStore.*    # Local disk history persistence
-    └── Theme.*           # KDE & base46 theme engine
+    ├── CurlParser.*        # cURL import parser
+    ├── HistoryStore.*      # Local disk history persistence
+    ├── SaveResponseDialog.* # Save response to disk dialog
+    └── Theme.*             # KDE & base46 theme engine
 ```
 
 ---
