@@ -20,10 +20,15 @@
 #include "KeyValueTable.h"
 #include "RequestPreview.h"
 #include "ResponseWidgets.h"
+#include "SaveResponseDialog.h"
 #include "Theme.h"
 
 #include <QClipboard>
 #include <QComboBox>
+#include <QDir>
+#include <QMessageBox>
+#include <QSaveFile>
+#include <QSettings>
 #include <QToolTip>
 #include <QFontDatabase>
 #include <QHBoxLayout>
@@ -770,13 +775,17 @@ RequestTab::RequestTab(QWidget *parent)
     m_wrapBtn->setToolTip(tr("Wrap long lines (Alt+Z)"));
     m_copyBtn = new IconButton(IconButton::Kind::Copy);
     m_copyBtn->setToolTip(tr("Copy response (Ctrl+Shift+C)"));
+    m_saveBtn = new IconButton(IconButton::Kind::Save);
+    m_saveBtn->setToolTip(tr("Save response to disk (Ctrl+S)"));
     statusRow->setSpacing(2);
     statusRow->addWidget(m_searchBtn);
     statusRow->addWidget(m_wrapBtn);
     statusRow->addWidget(m_copyBtn);
+    statusRow->addWidget(m_saveBtn);
     connect(m_searchBtn, &QAbstractButton::clicked, this, &RequestTab::openSearch);
     connect(m_wrapBtn, &QAbstractButton::clicked, this, [this](bool on) { emit wrapToggled(on); });
     connect(m_copyBtn, &QAbstractButton::clicked, this, &RequestTab::copyResponse);
+    connect(m_saveBtn, &QAbstractButton::clicked, this, &RequestTab::saveResponse);
 
     m_pretty = new FoldingEdit;
     setupViewer(m_pretty);
@@ -1286,6 +1295,7 @@ void RequestTab::clearMeta()
 {
     m_metaSize.clear();
     m_metaMs = -1;
+    m_redirectCount = 0;
     m_receivedAt = QDateTime();
     m_ageTimer->stop();
     m_meta->clear();
@@ -1299,6 +1309,8 @@ void RequestTab::updateMeta()
         parts << m_metaSize;
     if (m_metaMs >= 0)
         parts << tr("%1ms").arg(m_metaMs);
+    if (m_redirectCount > 0)
+        parts << (m_redirectCount == 1 ? tr("1 redirect") : tr("%1 redirects").arg(m_redirectCount));
     if (m_receivedAt.isValid()) {
         const qint64 seconds = m_receivedAt.secsTo(QDateTime::currentDateTime());
         if (seconds < 60)
@@ -1557,6 +1569,52 @@ void RequestTab::copyResponse()
     QToolTip::showText(m_copyBtn->mapToGlobal(QPoint(0, m_copyBtn->height())), tr("Copied"), m_copyBtn, {}, 1200);
 }
 
+void RequestTab::saveResponse()
+{
+    const QString raw = !m_rawResponse.isEmpty() ? m_rawResponse : m_raw->toPlainText();
+    if (raw.isEmpty())
+        return;
+
+    QSettings settings(QSettings::IniFormat, QSettings::UserScope, "sift", "sift");
+    const QString lastDir = settings.value("save_response_dir", QDir::homePath()).toString();
+    const QString defaultDir = lastDir.isEmpty() ? QDir::homePath() : lastDir;
+    const bool defaultUnformatted = settings.value("save_response_unformatted", true).toBool();
+
+    const QString trimmed = raw.trimmed();
+    const bool isJson = m_jsonHl->document() != nullptr || trimmed.startsWith('{') || trimmed.startsWith('[');
+    const bool isHtml = m_tabs->isTabVisible(3);
+    const bool isMarkup = !isJson && (isHtml || m_htmlPretty->document() != nullptr || trimmed.startsWith('<'));
+
+    QString defaultName = QStringLiteral("resp.txt");
+    if (isHtml)
+        defaultName = QStringLiteral("page.html");
+    else if (isJson)
+        defaultName = QStringLiteral("resp.json");
+    else if (isMarkup)
+        defaultName = QStringLiteral("resp.xml");
+
+    SaveResponseDialog dlg(defaultDir, defaultName, defaultUnformatted, this);
+    if (dlg.exec() != QDialog::Accepted)
+        return;
+
+    const bool unformatted = dlg.unformatted();
+    const QString content = unformatted ? raw
+                          : isJson      ? prettyJson(raw, true, true)
+                          : isMarkup    ? prettyHtml(raw)
+                                        : raw;
+
+    QSaveFile file(dlg.filePath());
+    if (!file.open(QIODevice::WriteOnly) || file.write(content.toUtf8()) < 0 || !file.commit()) {
+        QMessageBox::warning(this, tr("Save failed"),
+                             tr("Could not write response to:\n%1").arg(dlg.filePath()));
+        return;
+    }
+
+    settings.setValue("save_response_dir", dlg.directory());
+    settings.setValue("save_response_unformatted", unformatted);
+    QToolTip::showText(m_saveBtn->mapToGlobal(QPoint(0, m_saveBtn->height())), tr("Saved"), m_saveBtn, {}, 1200);
+}
+
 void RequestTab::copyPath()
 {
     const QString path = m_pretty->currentPath();
@@ -1697,6 +1755,7 @@ void RequestTab::send()
         request.setRawHeader(pair.first.toUtf8(), pair.second.toUtf8());
     }
 
+    m_pendingHops.clear();
     m_timer.start();
     m_pending = requestJson();
     m_cancelled = false;
@@ -1714,6 +1773,16 @@ void RequestTab::send()
     else
         reply = m_nam->sendCustomRequest(request, built.method.toUtf8(), built.body);
     m_reply = reply;
+    auto currentUrl = QSharedPointer<QUrl>::create(request.url());
+    connect(reply, &QNetworkReply::redirected, this, [this, reply, currentUrl](const QUrl &newUrl) {
+        HeadersPane::RedirectHop hop;
+        hop.status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+        hop.fromUrl = currentUrl->toString();
+        hop.toUrl = newUrl.toString();
+        hop.headers = reply->rawHeaderPairs();
+        m_pendingHops.append(hop);
+        *currentUrl = newUrl;
+    });
     connect(reply, &QNetworkReply::finished, this, [this, reply] { onFinished(reply); });
 }
 
@@ -1767,11 +1836,12 @@ void RequestTab::onFinished(QNetworkReply *reply)
     const QByteArray rawBody = reply->readAll();
     const QByteArray body = decompressIfNeeded(rawBody, reply->rawHeader("Content-Encoding"));
 
-    m_headersPane->setHeaders(reply->rawHeaderPairs());
+    m_headersPane->setHeaders(reply->rawHeaderPairs(), m_pendingHops);
     static_cast<RequestTabWidget *>(m_tabs)->countBar()->setCount(2, reply->rawHeaderPairs().size(), tr("Headers"));
 
     m_metaSize = formatSize(body.size());
     m_metaMs = ms;
+    m_redirectCount = m_pendingHops.size();
     m_receivedAt = QDateTime::currentDateTime();
     m_ageTimer->start();
     updateMeta();

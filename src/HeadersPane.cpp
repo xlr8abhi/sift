@@ -203,10 +203,11 @@ QString HeadersPane::rawText() const
     return m_raw->toPlainText();
 }
 
-void HeadersPane::setHeaders(const QList<Pair> &pairs)
+void HeadersPane::setHeaders(const QList<Pair> &pairs, const QList<RedirectHop> &hops)
 {
     QString text;
     m_entries.clear();
+    m_hops = hops;
     for (const Pair &pair : pairs) {
         const QString name = QString::fromUtf8(pair.first);
         const QString value = QString::fromUtf8(pair.second);
@@ -281,13 +282,63 @@ void HeadersPane::rebuild()
         return html.isEmpty() ? plainValue(value) : html;
     };
 
-    QString html = "<table width=\"100%\" cellspacing=\"0\" cellpadding=\"6\">";
+    QString html;
+    m_hopRowValues.clear();
+    if (!m_hops.isEmpty()) {
+        QList<int> matchingHops;
+        for (int i = 0; i < m_hops.size(); ++i) {
+            const RedirectHop &hop = m_hops.at(i);
+            bool hit = query.isEmpty() || QString::number(hop.status).contains(query)
+                || hop.fromUrl.contains(query, Qt::CaseInsensitive)
+                || hop.toUrl.contains(query, Qt::CaseInsensitive);
+            if (!hit) {
+                for (const Pair &p : hop.headers) {
+                    if (QString::fromUtf8(p.first).contains(query, Qt::CaseInsensitive)
+                        || QString::fromUtf8(p.second).contains(query, Qt::CaseInsensitive)) {
+                        hit = true;
+                        break;
+                    }
+                }
+            }
+            if (hit)
+                matchingHops << i;
+        }
+        if (!matchingHops.isEmpty()) {
+            html += "<table width=\"100%\" cellspacing=\"0\" cellpadding=\"6\">";
+            html += QString("<tr><td colspan=\"2\" bgcolor=\"%1\" style=\"border-bottom:1px solid %2;\">"
+                            "<small><span style=\"color:%3;\">%4</span></small></td></tr>")
+                        .arg(strip, line, dim, tr("Redirects \u00b7 %1").arg(m_hops.size()).toHtmlEscaped());
+            m_hopRowValues.append(QString());
+
+            for (int idx : matchingHops) {
+                const RedirectHop &hop = m_hops.at(idx);
+                const QString statusStr = hop.status > 0 ? QString::number(hop.status) : QStringLiteral("3xx");
+                const QString left = QString("#%1 &nbsp; <b>%2</b>").arg(idx + 1).arg(statusStr.toHtmlEscaped());
+                QString right = QString("<span style=\"color:%1;\">%2</span> &rarr; "
+                                        "<span style=\"color:%3;\"><b>%4</b></span>")
+                                    .arg(dim, hop.fromUrl.toHtmlEscaped(), valueColor, hop.toUrl.toHtmlEscaped());
+                for (const Pair &p : hop.headers) {
+                    if (p.first.compare("set-cookie", Qt::CaseInsensitive) == 0) {
+                        right += QString("<div style=\"margin-top:4px;\"><span style=\"color:%1;\">Set-Cookie:</span> %2</div>")
+                                     .arg(nameColor, cookieValue(QString::fromUtf8(p.second)));
+                    }
+                }
+                html += QString("<tr><td width=\"26%\" valign=\"top\" style=\"border-bottom:1px solid %1;\"><span style=\"color:%2;\">%3</span></td>"
+                                "<td valign=\"top\" style=\"border-bottom:1px solid %1;\">%4</td></tr>")
+                            .arg(line, c.warn.name(), left, right);
+                m_hopRowValues.append(hop.toUrl);
+            }
+            html += "</table><br>";
+        }
+    }
+
+    QString headersHtml = "<table width=\"100%\" cellspacing=\"0\" cellpadding=\"6\">";
     m_shown.clear();
     int shown = 0;
     auto addEntry = [&](int index) {
         const Entry &e = m_entries.at(index);
         const QString lower = e.name.toLower();
-        html += row(e.name, lower == "set-cookie" ? cookieValue(e.value) : plainValue(e.value));
+        headersHtml += row(e.name, lower == "set-cookie" ? cookieValue(e.value) : plainValue(e.value));
         m_shown.append(index);
         ++shown;
     };
@@ -308,9 +359,9 @@ void HeadersPane::rebuild()
                     cookies += splitCookies(m_entries.at(i).value).size();
                 title += QString(" \u00b7 %1").arg(cookies);
             }
-            html += QString("<tr><td colspan=\"2\" bgcolor=\"%1\" style=\"border-bottom:1px solid %2;\">"
-                            "<small><span style=\"color:%3;\">%4</span></small></td></tr>")
-                        .arg(strip, line, dim, title.toHtmlEscaped());
+            headersHtml += QString("<tr><td colspan=\"2\" bgcolor=\"%1\" style=\"border-bottom:1px solid %2;\">"
+                                   "<small><span style=\"color:%3;\">%4</span></small></td></tr>")
+                               .arg(strip, line, dim, title.toHtmlEscaped());
             m_shown.append(-1);
             for (int i : rows)
                 addEntry(i);
@@ -321,8 +372,10 @@ void HeadersPane::rebuild()
                 addEntry(i);
         }
     }
-    html += "</table>";
-    if (shown == 0) {
+    headersHtml += "</table>";
+    if (shown > 0) {
+        html += headersHtml;
+    } else if (m_hopRowValues.isEmpty()) {
         html = QString("<p style=\"color:%1;\">&nbsp;%2</p>")
                    .arg(dim, m_entries.isEmpty() ? tr("No headers yet.").toHtmlEscaped() : tr("No header matches.").toHtmlEscaped());
     }
@@ -366,6 +419,13 @@ void HeadersPane::copyRow(const QPoint &viewportPos)
     if (!table)
         return;
     const int row = table->cellAt(cursor).row();
+    if (!m_hopRowValues.isEmpty() && table->firstCursorPosition().position() <= 2) {
+        if (row < 0 || row >= m_hopRowValues.size() || m_hopRowValues.at(row).isEmpty())
+            return;
+        QApplication::clipboard()->setText(m_hopRowValues.at(row));
+        QToolTip::showText(m_table->viewport()->mapToGlobal(viewportPos), tr("URL copied"), m_table, {}, 1200);
+        return;
+    }
     if (row < 0 || row >= m_shown.size() || m_shown.at(row) < 0)
         return;
     QApplication::clipboard()->setText(m_entries.at(m_shown.at(row)).value);

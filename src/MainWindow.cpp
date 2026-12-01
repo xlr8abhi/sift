@@ -852,6 +852,10 @@ void MainWindow::buildMenus()
     add(file, tr("New tab"), seq("Ctrl+T"), &MainWindow::newTab);
     add(file, tr("Close tab"), stdKey(QKeySequence::Close), [this] { closeTab(m_tabs->currentIndex()); });
     add(file, tr("Bookmark tab…"), seq("Ctrl+D"), [this] { bookmarkTab(m_tabs->currentIndex()); });
+    add(file, tr("Save response…"), stdKey(QKeySequence::Save), [this] {
+        if (auto *t = currentTab())
+            t->saveResponse();
+    });
     file->addSeparator();
     add(file, tr("Open history folder"), {}, &MainWindow::openHistoryFolder);
     add(file, tr("Open bookmark folder"), {}, &MainWindow::openBookmarkFolder);
@@ -980,6 +984,7 @@ void MainWindow::showShortcuts()
         {"Response: Pretty / Raw / Headers / Render", "Alt+1 / 2 / 3 / 4"},
         {"Search in response", "Ctrl+F"},
         {"Copy the whole response / the JSON path of the current line", "Ctrl+Shift+C / Ctrl+Alt+C"},
+        {"Save raw response to disk", "Ctrl+S"},
         {"Copy the JSON path of a line in Pretty", "Ctrl+click the line"},
         {"Copy the value of one header (Headers, Table view)", "Ctrl+click the row"},
         {"Next / previous match", "Enter / Shift+Enter"},

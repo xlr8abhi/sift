@@ -69,6 +69,17 @@ void IconButton::paintEvent(QPaintEvent *)
         back.lineTo(cx + 5, cy + 3);
         back.lineTo(cx + 2, cy + 3);
         p.drawPath(back);
+    } else if (m_kind == Kind::Save) {
+        QPainterPath disk;
+        disk.moveTo(cx - 6, cy - 6);
+        disk.lineTo(cx + 3.5, cy - 6);
+        disk.lineTo(cx + 6, cy - 3.5);
+        disk.lineTo(cx + 6, cy + 6);
+        disk.lineTo(cx - 6, cy + 6);
+        disk.closeSubpath();
+        p.drawPath(disk);
+        p.drawRect(QRectF(cx - 3.2, cy - 6, 5.2, 4));
+        p.drawRect(QRectF(cx - 3.5, cy + 0.5, 7, 5.5));
     } else {
         p.drawLine(QPointF(cx - 6, cy - 4.5), QPointF(cx + 6, cy - 4.5));
         QPainterPath path;

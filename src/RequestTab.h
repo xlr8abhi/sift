@@ -1,6 +1,7 @@
 #pragma once
 
 #include "BuiltRequest.h"
+#include "HeadersPane.h"
 
 #include <QDateTime>
 #include <QElapsedTimer>
@@ -58,6 +59,7 @@ public:
     void showRequestEditor(int index);
     void setWrap(bool on);
     void copyResponse();
+    void saveResponse();
     // Copies the JSON path of the line you are on (shown in the bar under Pretty)
     void copyPath();
     void setSideBySide(bool on);
@@ -141,10 +143,13 @@ private:
     IconButton *m_searchBtn;
     IconButton *m_wrapBtn;
     IconButton *m_copyBtn;
+    IconButton *m_saveBtn;
     PathBar *m_pathBar;
     QTimer *m_ageTimer;
     QString m_metaSize;
     qint64 m_metaMs = -1;
+    int m_redirectCount = 0;
+    QList<HeadersPane::RedirectHop> m_pendingHops;
     QDateTime m_receivedAt;
     QTabWidget *m_tabs;
     FoldingEdit *m_pretty;

@@ -15,7 +15,7 @@ class QWheelEvent;
 class IconButton : public QAbstractButton
 {
 public:
-    enum class Kind { Search, Wrap, Copy };
+    enum class Kind { Search, Wrap, Copy, Save };
 
     explicit IconButton(Kind kind, QWidget *parent = nullptr);
     QSize sizeHint() const override { return QSize(26, 26); }

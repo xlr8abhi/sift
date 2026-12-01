@@ -1,0 +1,201 @@
+#include "SaveResponseDialog.h"
+#include "AppFont.h"
+#include "Theme.h"
+
+#include <QCheckBox>
+#include <QDir>
+#include <QFileDialog>
+#include <QFileInfo>
+#include <QHBoxLayout>
+#include <QLabel>
+#include <QLineEdit>
+#include <QPushButton>
+#include <QVBoxLayout>
+
+namespace {
+
+QString expandHome(QString path)
+{
+    if (path == "~")
+        return QDir::homePath();
+    if (path.startsWith("~/"))
+        return QDir::homePath() + path.mid(1);
+    return path;
+}
+
+}
+
+SaveResponseDialog::SaveResponseDialog(const QString &defaultDir, const QString &defaultFileName,
+                                       bool defaultUnformatted, QWidget *parent)
+    : QDialog(parent)
+    , m_defaultFileName(defaultFileName)
+{
+    setWindowTitle(tr("Save Response"));
+    setModal(true);
+    setFixedWidth(480);
+
+    auto *mainLayout = new QVBoxLayout(this);
+    mainLayout->setContentsMargins(18, 18, 18, 18);
+    mainLayout->setSpacing(10);
+
+    auto *titleLabel = new QLabel(tr("Save Response"), this);
+    QFont titleFont = font();
+    titleFont.setBold(true);
+    titleFont.setPointSizeF(titleFont.pointSizeF() + 2);
+    titleLabel->setFont(titleFont);
+    mainLayout->addWidget(titleLabel);
+
+    auto *pathLabel = new QLabel(tr("Save as:"), this);
+    pathLabel->setObjectName("fieldLabel");
+    mainLayout->addWidget(pathLabel);
+
+    auto *pathRow = new QHBoxLayout;
+    pathRow->setSpacing(8);
+    m_pathEdit = new QLineEdit(this);
+    m_pathEdit->setFont(AppFont::mono());
+    const QString initialPath = QDir(defaultDir).filePath(defaultFileName);
+    m_pathEdit->setText(initialPath);
+    m_pathEdit->setPlaceholderText(QDir(QDir::homePath()).filePath(defaultFileName));
+    auto *browseBtn = new QPushButton(tr("Browse…"), this);
+    browseBtn->setAutoDefault(false);
+    connect(browseBtn, &QPushButton::clicked, this, &SaveResponseDialog::browseFile);
+    pathRow->addWidget(m_pathEdit, 1);
+    pathRow->addWidget(browseBtn);
+    mainLayout->addLayout(pathRow);
+
+    m_unformattedCheck = new QCheckBox(tr("Raw"), this);
+    m_unformattedCheck->setChecked(defaultUnformatted);
+    mainLayout->addWidget(m_unformattedCheck);
+
+    m_errorLabel = new QLabel(this);
+    m_errorLabel->setWordWrap(true);
+    m_errorLabel->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Minimum);
+    m_errorLabel->setVisible(false);
+    m_errorLabel->setStyleSheet(QString("QLabel { color: %1; }").arg(ThemeManager::instance().colors().err.name()));
+    mainLayout->addWidget(m_errorLabel);
+
+    auto *buttonRow = new QHBoxLayout;
+    buttonRow->setSpacing(8);
+    buttonRow->addStretch(1);
+
+    auto *cancelBtn = new QPushButton(tr("Cancel"), this);
+    cancelBtn->setAutoDefault(false);
+    connect(cancelBtn, &QPushButton::clicked, this, &QDialog::reject);
+
+    m_saveBtn = new QPushButton(tr("Save"), this);
+    m_saveBtn->setDefault(true);
+    connect(m_saveBtn, &QPushButton::clicked, this, &SaveResponseDialog::onSaveClicked);
+
+    buttonRow->addWidget(cancelBtn);
+    buttonRow->addWidget(m_saveBtn);
+    mainLayout->addLayout(buttonRow);
+
+    connect(m_pathEdit, &QLineEdit::textChanged, this, [this] {
+        if (!m_pendingOverwrite.isEmpty()) {
+            m_pendingOverwrite.clear();
+            m_saveBtn->setText(tr("Save"));
+            m_saveBtn->setStyleSheet(QString());
+        }
+        if (m_errorLabel->isVisible()) {
+            m_errorLabel->setVisible(false);
+            adjustSize();
+        }
+    });
+
+    m_pathEdit->setFocus();
+    m_pathEdit->selectAll();
+}
+
+bool SaveResponseDialog::unformatted() const
+{
+    return m_unformattedCheck->isChecked();
+}
+
+void SaveResponseDialog::browseFile()
+{
+    const QString start = expandHome(m_pathEdit->text().trimmed());
+    const QString path = QFileDialog::getSaveFileName(
+        this, tr("Save response as"), start.isEmpty() ? QDir::homePath() : start,
+        QString(), nullptr, QFileDialog::DontConfirmOverwrite);
+    if (!path.isEmpty()) {
+        m_pathEdit->setText(path);
+        if (m_errorLabel->isVisible()) {
+            m_errorLabel->setVisible(false);
+            adjustSize();
+        }
+    }
+}
+
+void SaveResponseDialog::onSaveClicked()
+{
+    auto showError = [this](const QString &msg) {
+        m_errorLabel->setText(msg);
+        m_errorLabel->setVisible(true);
+        adjustSize();
+        m_pathEdit->setFocus();
+        m_pathEdit->selectAll();
+    };
+
+    if (m_errorLabel->isVisible()) {
+        m_errorLabel->setVisible(false);
+        adjustSize();
+    }
+
+    const QString rawPath = expandHome(m_pathEdit->text().trimmed());
+    if (rawPath.isEmpty()) {
+        showError(tr("Please enter a path."));
+        return;
+    }
+
+    const QString cleaned = QDir::cleanPath(rawPath);
+    const QFileInfo info(cleaned);
+    QString target;
+
+    if (info.exists() && info.isDir()) {
+        target = QDir(info.absoluteFilePath()).filePath(m_defaultFileName);
+    } else if (rawPath.endsWith('/')) {
+        showError(tr("Folder does not exist."));
+        return;
+    } else {
+        const QFileInfo parentInfo(info.path());
+        if (!parentInfo.exists()) {
+            showError(tr("Folder does not exist."));
+            return;
+        }
+        if (!parentInfo.isDir()) {
+            showError(tr("Parent path is a file, not a folder."));
+            return;
+        }
+        const QString fileName = info.fileName();
+        if (fileName.isEmpty() || fileName == "." || fileName == "..") {
+            showError(tr("Please enter a valid file name."));
+            return;
+        }
+        target = QDir(parentInfo.absoluteFilePath()).filePath(fileName);
+    }
+
+    if (QFileInfo::exists(target) && m_pendingOverwrite != target) {
+        m_pendingOverwrite = target;
+        m_saveBtn->setText(tr("Overwrite"));
+        const QColor err = ThemeManager::instance().colors().err;
+        QColor bg = err;
+        bg.setAlpha(36);
+        QColor hover = err;
+        hover.setAlpha(64);
+        QColor border = err;
+        border.setAlpha(150);
+        m_saveBtn->setStyleSheet(QString(
+            "QPushButton { color: %1; background: %2; border: 1px solid %3; border-radius: 6px; padding: 5px 14px; font-weight: bold; } "
+            "QPushButton:hover { background: %4; }")
+            .arg(err.name(), bg.name(QColor::HexArgb), border.name(QColor::HexArgb), hover.name(QColor::HexArgb)));
+        m_errorLabel->setText(tr("File already exists. Press Overwrite to replace it."));
+        m_errorLabel->setVisible(true);
+        adjustSize();
+        m_saveBtn->setFocus();
+        return;
+    }
+
+    m_resolvedDir = QFileInfo(target).absolutePath();
+    m_resolvedPath = target;
+    accept();
+}

@@ -50,6 +50,7 @@ All code is in `src/`. About 8,200 lines in total.
 | `BookmarkStore` | Saves, loads, searches, and removes bookmarks (`bookmarks.json`) |
 | `BookmarkDialog` | Dialog to add/edit bookmarks with 30-char description limit and live character count |
 | `BookmarkList` | `BookmarkTree` and `BookmarkDelegate` for sidepanel Bookmarks view |
+| `SaveResponseDialog` | Dialog for `Ctrl+S` to save raw responses to disk, remembering the last folder, verifying folder existence, and confirming overwrites |
 | `Theme` | Theme loading (KDE system or NvChad base46), palette building, semantic colours, method colours |
 | `ThemePicker` | The `Alt+T` theme dialog with live preview (the preview is debounced, see "Themes") |
 | `Style` | Builds the application-wide Qt stylesheet from the current palette, and defers styling of hidden widgets (`deferHiddenWidgets`, `ShowPolisher`) so theme changes stay fast with many tabs |
@@ -580,7 +581,7 @@ Shortcuts are defined in `MainWindow` (menu actions) and `RequestTab` (tab-local
 Current map: `Ctrl+Enter` send, `Esc` cancel the running request or close search, `Ctrl+L` URL, `Ctrl+H`
 history toggle/filter, `Ctrl+T` / `Ctrl+W` tabs, `Ctrl+Tab` switch tab, `Ctrl+1..4` request
 tabs, `Alt+1..4` response tabs, `Ctrl+F` search, `Ctrl+B` bookmarks, `Ctrl+,` settings, `Ctrl+\` layout,
-`Alt+Z` wrap, `Ctrl+Shift+C` copy response, `Ctrl+Alt+C` copy JSON path of the last line pointed at, `Ctrl+click` a line in Pretty copy its path, `Alt+T` themes, `Ctrl+M` menu mode, `F1` help, `Ctrl+Q` quit. In the Preview
+`Alt+Z` wrap, `Ctrl+S` save response, `Ctrl+Shift+C` copy response, `Ctrl+Alt+C` copy JSON path of the last line pointed at, `Ctrl+click` a line in Pretty copy its path, `Alt+T` themes, `Ctrl+M` menu mode, `F1` help, `Ctrl+Q` quit. In the Preview
 tab, `C` copies the visible view.
 
 ## How to make common changes

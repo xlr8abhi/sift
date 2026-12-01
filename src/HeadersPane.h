@@ -27,10 +27,18 @@ class HeadersPane : public QWidget
 public:
     using Pair = QPair<QByteArray, QByteArray>;
 
+    struct RedirectHop
+    {
+        int status = 0;
+        QString fromUrl;
+        QString toUrl;
+        QList<Pair> headers;
+    };
+
     // `raw` is owned by the pane from now on
     explicit HeadersPane(QPlainTextEdit *raw, QWidget *parent = nullptr);
 
-    void setHeaders(const QList<Pair> &pairs);
+    void setHeaders(const QList<Pair> &pairs, const QList<RedirectHop> &hops = {});
     bool rawActive() const;
     // Ctrl+F in the Table view goes to the filter box
     void focusFilter();
@@ -65,5 +73,7 @@ private:
     IconButton *m_copyBtn;
     QList<Entry> m_entries;
     QList<int> m_shown; // entry index of each table row (-1 for a group strip), in display order
+    QList<RedirectHop> m_hops;
+    QStringList m_hopRowValues;
     bool m_grouped = true;
 };
