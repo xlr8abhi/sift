@@ -579,7 +579,7 @@ Shortcuts are defined in `MainWindow` (menu actions) and `RequestTab` (tab-local
 
 Current map: `Ctrl+Enter` send, `Esc` cancel the running request or close search, `Ctrl+L` URL, `Ctrl+K`
 history filter, `Ctrl+T` / `Ctrl+W` tabs, `Ctrl+Tab` switch tab, `Ctrl+1..4` request
-tabs, `Alt+1..4` response tabs, `Ctrl+F` search, `Ctrl+B` sidebar, `Ctrl+\` layout,
+tabs, `Alt+1..4` response tabs, `Ctrl+F` search, `Ctrl+B` sidebar, `Ctrl+,` settings, `Ctrl+\` layout,
 `Alt+Z` wrap, `Ctrl+Shift+C` copy response, `Ctrl+Alt+C` copy JSON path of the last line pointed at, `Ctrl+click` a line in Pretty copy its path, `Alt+T` themes, `Ctrl+M` menu mode, `F1` help, `Ctrl+Q` quit. In the Preview
 tab, `C` copies the visible view.
 

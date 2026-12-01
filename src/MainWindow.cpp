@@ -525,8 +525,8 @@ MainWindow::MainWindow(QWidget *parent)
         m_bookmarkFilter->selectAll();
     });
 
-    auto *settingsButton = rail->addBottomButton(SideRail::Icon::Settings, tr("Settings"));
-    connect(settingsButton, &QToolButton::clicked, this, [this] {
+    m_settingsButton = rail->addBottomButton(SideRail::Icon::Settings, tr("Settings"));
+    connect(m_settingsButton, &QToolButton::clicked, this, [this] {
         m_sideContainer->show();
         m_panels->setCurrentIndex(2);
     });
@@ -865,6 +865,7 @@ void MainWindow::buildMenus()
         [this] { stepTab(-1); });
     view->addSeparator();
     add(view, tr("Toggle sidebar"), seq("Ctrl+B"), &MainWindow::toggleSidebar);
+    add(view, tr("Settings"), seq("Ctrl+,"), &MainWindow::toggleSettings);
     add(view, tr("Filter history"), seq("Ctrl+K"), &MainWindow::focusFilter);
     add(view, tr("Bookmarks"), seq("Ctrl+Shift+B"), [this] {
         m_sideContainer->show();
@@ -992,6 +993,7 @@ void MainWindow::showShortcuts()
         {"Close search / cancel the running request", "Esc"},
         {"Wrap lines", "Alt+Z"},
         {"Toggle sidebar", "Ctrl+B"},
+        {"Toggle settings", "Ctrl+,"},
         {"Side by side or stacked", "Ctrl+\\"},
         {"Filter history", "Ctrl+K"},
         {"Bookmarks sidepanel", "Ctrl+Shift+B"},
@@ -1133,6 +1135,18 @@ void MainWindow::applyHistoryFilter()
 void MainWindow::toggleSidebar()
 {
     m_sideContainer->setVisible(!m_sideContainer->isVisible());
+}
+
+void MainWindow::toggleSettings()
+{
+    if (m_sideContainer->isVisible() && m_panels->currentIndex() == 2) {
+        m_sideContainer->hide();
+        return;
+    }
+    m_sideContainer->show();
+    m_panels->setCurrentIndex(2);
+    if (m_settingsButton)
+        m_settingsButton->setChecked(true);
 }
 
 void MainWindow::focusFilter()

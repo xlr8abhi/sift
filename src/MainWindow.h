@@ -59,6 +59,7 @@ private:
     void recolorHistory();
     void applyHistoryFilter();
     void toggleSidebar();
+    void toggleSettings();
     void focusFilter();
 
     void bookmarkTab(int index);
@@ -84,6 +85,7 @@ private:
     QStackedWidget *m_panels;
     QToolButton *m_historyButton;
     QToolButton *m_bookmarksButton = nullptr;
+    QToolButton *m_settingsButton = nullptr;
     QLineEdit *m_filter;
     QLabel *m_historyTitle;
     HistoryTree *m_historyTree;
