@@ -71,6 +71,7 @@ sift is designed to be fully driven without touching the mouse. Press <kbd>F1</k
 | <kbd>Ctrl</kbd> + <kbd>B</kbd> | Toggle **Bookmarks** panel & focus filter |
 | <kbd>Ctrl</kbd> + <kbd>,</kbd> | Toggle **Settings** panel |
 | <kbd>Esc</kbd> | Cancel running request / Close search |
+| <kbd>Ctrl</kbd> + <kbd>1</kbd> / <kbd>2</kbd> / <kbd>3</kbd> / <kbd>4</kbd> | Switch to **Preview** / **Params** / **Headers** / **Body** tab |
 | <kbd>Alt</kbd> + <kbd>1</kbd> | Switch to **Pretty** view |
 | <kbd>Alt</kbd> + <kbd>2</kbd> | Switch to **Raw** view |
 | <kbd>Alt</kbd> + <kbd>3</kbd> | Switch to **Headers** view |
