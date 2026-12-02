@@ -9,6 +9,7 @@
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QLineEdit>
+#include <QPainter>
 #include <QPushButton>
 #include <QVBoxLayout>
 
@@ -27,11 +28,12 @@ QString expandHome(QString path)
 
 SaveResponseDialog::SaveResponseDialog(const QString &defaultDir, const QString &defaultFileName,
                                        bool defaultUnformatted, QWidget *parent)
-    : QDialog(parent)
+    : QDialog(parent, Qt::Dialog | Qt::FramelessWindowHint)
     , m_defaultFileName(defaultFileName)
 {
     setWindowTitle(tr("Save Response"));
     setModal(true);
+    setAttribute(Qt::WA_TranslucentBackground);
     setFixedWidth(480);
 
     auto *mainLayout = new QVBoxLayout(this);
@@ -49,12 +51,18 @@ SaveResponseDialog::SaveResponseDialog(const QString &defaultDir, const QString 
     pathLabel->setObjectName("fieldLabel");
     mainLayout->addWidget(pathLabel);
 
+    const int dot = defaultFileName.lastIndexOf('.');
+    const QString rawFileName = dot > 0
+        ? defaultFileName.left(dot) + "_raw" + defaultFileName.mid(dot)
+        : defaultFileName + "_raw";
+    m_formattedDefaultPath = QDir(defaultDir).filePath(defaultFileName);
+    m_rawDefaultPath = QDir(defaultDir).filePath(rawFileName);
+
     auto *pathRow = new QHBoxLayout;
     pathRow->setSpacing(8);
     m_pathEdit = new QLineEdit(this);
     m_pathEdit->setFont(AppFont::mono());
-    const QString initialPath = QDir(defaultDir).filePath(defaultFileName);
-    m_pathEdit->setText(initialPath);
+    m_pathEdit->setText(defaultUnformatted ? m_rawDefaultPath : m_formattedDefaultPath);
     m_pathEdit->setPlaceholderText(QDir(QDir::homePath()).filePath(defaultFileName));
     auto *browseBtn = new QPushButton(tr("Browse…"), this);
     browseBtn->setAutoDefault(false);
@@ -65,6 +73,10 @@ SaveResponseDialog::SaveResponseDialog(const QString &defaultDir, const QString 
 
     m_unformattedCheck = new QCheckBox(tr("Raw"), this);
     m_unformattedCheck->setChecked(defaultUnformatted);
+    connect(m_unformattedCheck, &QCheckBox::toggled, this, [this](bool checked) {
+        if (!m_pathEditedByUser)
+            m_pathEdit->setText(checked ? m_rawDefaultPath : m_formattedDefaultPath);
+    });
     mainLayout->addWidget(m_unformattedCheck);
 
     m_errorLabel = new QLabel(this);
@@ -90,6 +102,9 @@ SaveResponseDialog::SaveResponseDialog(const QString &defaultDir, const QString 
     buttonRow->addWidget(m_saveBtn);
     mainLayout->addLayout(buttonRow);
 
+    connect(m_pathEdit, &QLineEdit::textEdited, this, [this] {
+        m_pathEditedByUser = true;
+    });
     connect(m_pathEdit, &QLineEdit::textChanged, this, [this] {
         if (!m_pendingOverwrite.isEmpty()) {
             m_pendingOverwrite.clear();
@@ -104,6 +119,22 @@ SaveResponseDialog::SaveResponseDialog(const QString &defaultDir, const QString 
 
     m_pathEdit->setFocus();
     m_pathEdit->selectAll();
+
+    if (parent) {
+        QWidget *win = parent->window();
+        adjustSize();
+        move(win->mapToGlobal(win->rect().center()) - rect().center());
+    }
+}
+
+void SaveResponseDialog::paintEvent(QPaintEvent *)
+{
+    QPainter painter(this);
+    painter.setRenderHint(QPainter::Antialiasing, true);
+    const QRectF bounds = QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5);
+    painter.setBrush(palette().color(QPalette::Window));
+    painter.setPen(QPen(palette().color(QPalette::Mid), 1));
+    painter.drawRoundedRect(bounds, 10, 10);
 }
 
 bool SaveResponseDialog::unformatted() const
@@ -118,6 +149,7 @@ void SaveResponseDialog::browseFile()
         this, tr("Save response as"), start.isEmpty() ? QDir::homePath() : start,
         QString(), nullptr, QFileDialog::DontConfirmOverwrite);
     if (!path.isEmpty()) {
+        m_pathEditedByUser = true;
         m_pathEdit->setText(path);
         if (m_errorLabel->isVisible()) {
             m_errorLabel->setVisible(false);

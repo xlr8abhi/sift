@@ -20,6 +20,9 @@ public:
     QString filePath() const { return m_resolvedPath; }
     bool unformatted() const;
 
+protected:
+    void paintEvent(QPaintEvent *event) override;
+
 private:
     void onSaveClicked();
     void browseFile();
@@ -29,6 +32,9 @@ private:
     QLabel *m_errorLabel;
     QPushButton *m_saveBtn;
     QString m_defaultFileName;
+    QString m_formattedDefaultPath;
+    QString m_rawDefaultPath;
+    bool m_pathEditedByUser = false;
     QString m_pendingOverwrite;
     QString m_resolvedDir;
     QString m_resolvedPath;

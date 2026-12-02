@@ -50,9 +50,9 @@ All code is in `src/`. About 8,200 lines in total.
 | `BookmarkStore` | Saves, loads, searches, and removes bookmarks (`bookmarks.json`) |
 | `BookmarkDialog` | Dialog to add/edit bookmarks with 30-char description limit and live character count |
 | `BookmarkList` | `BookmarkTree` and `BookmarkDelegate` for sidepanel Bookmarks view |
-| `SaveResponseDialog` | Dialog for `Ctrl+S` to save raw responses to disk, remembering the last folder, verifying folder existence, and confirming overwrites |
+| `SaveResponseDialog` | Frameless rounded dialog for `Ctrl+S` to save raw or formatted responses to disk, remembering the last folder and `Raw` toggle (auto-switching `<name>_raw.<ext>` until edited), verifying folder existence, and confirming overwrites inline |
 | `Theme` | Theme loading (KDE system or NvChad base46), palette building, semantic colours, method colours |
-| `ThemePicker` | The `Alt+T` theme dialog with live preview (the preview is debounced, see "Themes") |
+| `ThemePicker` | The frameless rounded `Alt+T` theme dialog with `All / Dark / Light` icon+text filter chips, `active` badge, `KineticScroll`, and debounced live preview (see "Themes") |
 | `Style` | Builds the application-wide Qt stylesheet from the current palette, and defers styling of hidden widgets (`deferHiddenWidgets`, `ShowPolisher`) so theme changes stay fast with many tabs |
 | `AppFont` | App-wide font size and weight, and the shared monospace font |
 | `SettingsWidgets` | Custom-painted Settings controls: `Switch`, `Segmented`, `ThemeRow`, `FontPreview` |

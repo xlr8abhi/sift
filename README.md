@@ -58,7 +58,7 @@ Most modern API clients (Postman, Insomnia, HTTPie Desktop) are heavy Electron a
   - **Raw:** High-performance unformatted text view.
   - **Headers:** Clean two-column table view and raw HTTP headers with quick filtering, plus a **Redirects** section showing intermediate hops (`301/302 → Location`) and `Set-Cookie` headers when a request bounces.
   - **Render:** Fast CSS2-compatible HTML/XML preview with background asset fetching.
-- **Save Response to Disk (`Ctrl+S`):** Save raw or formatted JSON/HTML/XML responses straight to disk, remembering your last folder and `Raw` preference with inline overwrite confirmation.
+- **Save Response to Disk (`Ctrl+S`):** Save raw or formatted JSON/HTML/XML/JS/CSS responses straight to disk in a frameless dialog, remembering your last folder and `Raw` preference (with automatic `_raw` naming and inline overwrite confirmation).
 - **Instant Search:** Full-text `Ctrl+F` search across responses with instant highlight match stepping (`Enter` / `Shift+Enter`).
 - **Pane Zoom:** Double-tap `Ctrl` (`Ctrl+Ctrl`) to maximize the Request pane, double-tap `Alt` (`Alt+Alt`) to maximize the Response pane, or use the corner zoom buttons.
 - **Flexible Layout:** Toggle between stacked and side-by-side request/response panes (`Ctrl+\`).
@@ -67,7 +67,7 @@ Most modern API clients (Postman, Insomnia, HTTPie Desktop) are heavy Electron a
 
 ### 🎨 Themes & Customization
 - **Theme Engine:** Fully compatible with your system KDE palette or 60+ built-in [NvChad (base46)](https://github.com/NvChad/base46) themes.
-- **Live Theme Picker:** Instant live preview with `Alt+T`.
+- **Live Theme Picker:** Instant live preview with `Alt+T`, `All / Dark / Light` filter chips, color swatches, and active theme badge.
 - **Typography:** Stepper and presets for application-wide monospace font size and weight.
 
 ---

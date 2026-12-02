@@ -4,6 +4,7 @@
 
 #include <QDialog>
 
+class QButtonGroup;
 class QLabel;
 class QLineEdit;
 class QTimer;
@@ -29,6 +30,7 @@ private:
 
     QLineEdit *m_search;
     QLabel *m_count;
+    QButtonGroup *m_chips = nullptr;
     QListWidget *m_list;
     Theme m_original;
     QTimer *m_previewTimer = nullptr;
