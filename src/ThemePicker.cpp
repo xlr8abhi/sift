@@ -12,12 +12,14 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
+#include <QMouseEvent>
 #include <QPainter>
 #include <QPainterPath>
 #include <QStyledItemDelegate>
 #include <QStyleOptionToolButton>
 #include <QToolButton>
 #include <QVBoxLayout>
+#include <QWindow>
 #include <cmath>
 
 namespace {
@@ -188,7 +190,7 @@ public:
 } // namespace
 
 ThemePicker::ThemePicker(QWidget *parent)
-    : QDialog(parent, Qt::Dialog | Qt::FramelessWindowHint)
+    : QDialog(parent, Qt::Popup | Qt::FramelessWindowHint)
     , m_original(ThemeManager::instance().current())
 {
     setModal(true);
@@ -304,6 +306,7 @@ ThemePicker::ThemePicker(QWidget *parent)
 
     refill();
     m_search->setFocus();
+    qApp->installEventFilter(this);
 
     if (parent)
         move(parent->mapToGlobal(parent->rect().center()) - rect().center());
@@ -352,6 +355,19 @@ void ThemePicker::step(int delta)
 
 bool ThemePicker::eventFilter(QObject *watched, QEvent *event)
 {
+    if (event->type() == QEvent::MouseButtonPress && isVisible() && QApplication::activeModalWidget() == this) {
+        auto *me = static_cast<QMouseEvent *>(event);
+        if (me->button() == Qt::LeftButton) {
+            auto *w = qobject_cast<QWidget *>(watched);
+            auto *win = qobject_cast<QWindow *>(watched);
+            const bool inside = (w && w->window() == this) || (win && win == windowHandle());
+            if (!inside) {
+                reject();
+                return true;
+            }
+        }
+    }
+
     if (watched == m_search && event->type() == QEvent::KeyPress) {
         const int key = static_cast<QKeyEvent *>(event)->key();
         switch (key) {
@@ -394,8 +410,18 @@ void ThemePicker::paintEvent(QPaintEvent *)
     painter.drawRoundedRect(bounds, 10, 10);
 }
 
+void ThemePicker::hideEvent(QHideEvent *event)
+{
+    if (!m_committed) {
+        m_previewTimer->stop();
+        ThemeManager::instance().apply(m_original);
+    }
+    QDialog::hideEvent(event);
+}
+
 void ThemePicker::accept()
 {
+    m_committed = true;
     m_previewTimer->stop();
     const auto *item = m_list->currentItem();
     if (item) {

@@ -19,6 +19,7 @@ public:
     QString directory() const { return m_resolvedDir; }
     QString filePath() const { return m_resolvedPath; }
     bool unformatted() const;
+    int exec() override;
 
 protected:
     bool eventFilter(QObject *watched, QEvent *event) override;

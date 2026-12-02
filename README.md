@@ -63,7 +63,7 @@ Most modern API clients (Postman, Insomnia, HTTPie Desktop) are heavy Electron a
 - **Pane Zoom:** Double-tap `Ctrl` (`Ctrl+Ctrl`) to maximize the Request pane, double-tap `Alt` (`Alt+Alt`) to maximize the Response pane, or use the corner zoom buttons.
 - **Flexible Layout:** Toggle between stacked and side-by-side request/response panes (`Ctrl+\`).
 - **Word Wrap:** Instant toggle with `Alt+Z`.
-- **Bookmarks & History:** Automatic request history (`Ctrl+H`) and custom-labeled bookmarks (`Ctrl+D` / `Ctrl+B`), all stored locally as plain JSON.
+- **Bookmarks & History:** Automatic request history (`Ctrl+H`) and custom-labeled bookmarks (`Ctrl+D` / `Ctrl+Shift+B`), all stored locally as plain JSON.
 
 ### 🎨 Themes & Customization
 - **Theme Engine:** Fully compatible with your system KDE palette or 60+ built-in [NvChad (base46)](https://github.com/NvChad/base46) themes.
@@ -80,8 +80,9 @@ sift is designed to be fully driven without touching the mouse. Press <kbd>F1</k
 | --- | --- |
 | <kbd>Ctrl</kbd> + <kbd>Enter</kbd> | Send request |
 | <kbd>Ctrl</kbd> + <kbd>L</kbd> | Focus URL bar (paste cURL here to import) |
+| <kbd>Ctrl</kbd> + <kbd>B</kbd> | Toggle sidebar |
 | <kbd>Ctrl</kbd> + <kbd>H</kbd> | Toggle **History** panel & focus filter |
-| <kbd>Ctrl</kbd> + <kbd>B</kbd> | Toggle **Bookmarks** panel & focus filter |
+| <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>B</kbd> | Toggle **Bookmarks** panel & focus filter |
 | <kbd>Ctrl</kbd> + <kbd>,</kbd> | Toggle **Settings** panel |
 | <kbd>Esc</kbd> | Cancel running request / Close search |
 | <kbd>Ctrl</kbd> + <kbd>1</kbd> / <kbd>2</kbd> / <kbd>3</kbd> / <kbd>4</kbd> | Switch to **Preview** / **Params** / **Headers** / **Body** tab |

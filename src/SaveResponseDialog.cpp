@@ -6,6 +6,7 @@
 #include <QCheckBox>
 #include <QClipboard>
 #include <QDir>
+#include <QEventLoop>
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QHBoxLayout>
@@ -15,6 +16,7 @@
 #include <QPainter>
 #include <QPushButton>
 #include <QVBoxLayout>
+#include <QWindow>
 
 namespace {
 
@@ -35,7 +37,7 @@ SaveResponseDialog::SaveResponseDialog(const QString &defaultDir, const QString 
     , m_defaultFileName(defaultFileName)
 {
     setWindowTitle(tr("Save Response"));
-    setModal(true);
+    setWindowModality(Qt::NonModal);
     setAttribute(Qt::WA_TranslucentBackground);
     setFixedWidth(480);
 
@@ -69,7 +71,7 @@ SaveResponseDialog::SaveResponseDialog(const QString &defaultDir, const QString 
     m_pathEdit->setText(defaultUnformatted ? m_rawDefaultPath : m_formattedDefaultPath);
     m_pathEdit->setPlaceholderText(QDir(QDir::homePath()).filePath(defaultFileName));
     m_pathEdit->installEventFilter(this);
-    auto *browseBtn = new QPushButton(tr("Browse…"), this);
+    auto *browseBtn = new QPushButton(tr("Pick"), this);
     browseBtn->setAutoDefault(false);
     connect(browseBtn, &QPushButton::clicked, this, &SaveResponseDialog::browseFile);
     pathRow->addWidget(m_pathEdit, 1);
@@ -83,6 +85,8 @@ SaveResponseDialog::SaveResponseDialog(const QString &defaultDir, const QString 
             const QString nextPath = checked ? m_rawDefaultPath : m_formattedDefaultPath;
             m_lastFileName = QFileInfo(nextPath).fileName();
             m_pathEdit->setText(nextPath);
+            m_pathEdit->setFocus();
+            m_pathEdit->selectAll();
         }
     });
     mainLayout->addWidget(m_unformattedCheck);
@@ -156,6 +160,7 @@ SaveResponseDialog::SaveResponseDialog(const QString &defaultDir, const QString 
 
     m_pathEdit->setFocus();
     m_pathEdit->selectAll();
+    qApp->installEventFilter(this);
 
     if (parent) {
         QWidget *win = parent->window();
@@ -164,8 +169,31 @@ SaveResponseDialog::SaveResponseDialog(const QString &defaultDir, const QString 
     }
 }
 
+int SaveResponseDialog::exec()
+{
+    setWindowModality(Qt::NonModal);
+    show();
+    QEventLoop loop;
+    connect(this, &QDialog::finished, &loop, &QEventLoop::quit);
+    loop.exec();
+    return result();
+}
+
 bool SaveResponseDialog::eventFilter(QObject *watched, QEvent *event)
 {
+    if (event->type() == QEvent::MouseButtonPress && isVisible() && !QApplication::activeModalWidget()) {
+        auto *me = static_cast<QMouseEvent *>(event);
+        if (me->button() == Qt::LeftButton) {
+            auto *w = qobject_cast<QWidget *>(watched);
+            auto *win = qobject_cast<QWindow *>(watched);
+            const bool inside = (w && w->window() == this) || (win && win == windowHandle());
+            if (!inside) {
+                reject();
+                return true;
+            }
+        }
+    }
+
     if (watched == m_pathEdit && event->type() == QEvent::KeyPress) {
         auto *ke = static_cast<QKeyEvent *>(event);
         if (ke->matches(QKeySequence::Paste)

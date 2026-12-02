@@ -537,6 +537,7 @@ MainWindow::MainWindow(QWidget *parent)
     containerLayout->setSpacing(0);
     containerLayout->addWidget(rail);
     containerLayout->addWidget(m_panels, 1);
+    m_sideContainer->hide();
 
     auto *mainSplit = new QSplitter(Qt::Horizontal);
     mainSplit->addWidget(m_sideContainer);
@@ -920,9 +921,9 @@ void MainWindow::buildMenus()
     add(view, tr("Previous tab"), {QKeySequence("Ctrl+PgUp"), QKeySequence("Ctrl+Shift+Tab")},
         [this] { stepTab(-1); });
     view->addSeparator();
-    add(view, tr("Toggle sidebar"), {}, &MainWindow::toggleSidebar);
+    add(view, tr("Toggle sidebar"), seq("Ctrl+B"), &MainWindow::toggleSidebar);
     add(view, tr("Toggle history"), seq("Ctrl+H"), &MainWindow::toggleHistory);
-    add(view, tr("Toggle bookmarks"), seq("Ctrl+B"), &MainWindow::toggleBookmarks);
+    add(view, tr("Toggle bookmarks"), seq("Ctrl+Shift+B"), &MainWindow::toggleBookmarks);
     add(view, tr("Settings"), seq("Ctrl+,"), &MainWindow::toggleSettings);
 
     QAction *sideBySide = view->addAction(tr("Side by side"));
@@ -1042,8 +1043,9 @@ void MainWindow::showShortcuts()
         {"Next / previous match", "Enter / Shift+Enter"},
         {"Close search / cancel the running request", "Esc"},
         {"Wrap lines", "Alt+Z"},
+        {"Toggle sidebar", "Ctrl+B"},
         {"Toggle history", "Ctrl+H"},
-        {"Toggle bookmarks", "Ctrl+B"},
+        {"Toggle bookmarks", "Ctrl+Shift+B"},
         {"Toggle settings", "Ctrl+,"},
         {"Side by side or stacked", "Ctrl+\\"},
         {"Zoom request pane", "Ctrl+Ctrl"},

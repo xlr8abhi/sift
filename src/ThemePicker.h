@@ -22,6 +22,7 @@ public:
 
 protected:
     bool eventFilter(QObject *watched, QEvent *event) override;
+    void hideEvent(QHideEvent *event) override;
     void paintEvent(QPaintEvent *event) override;
 
 private:
@@ -36,4 +37,5 @@ private:
     QTimer *m_previewTimer = nullptr;
     int m_pending = -1;
     int m_filter = 0;
+    bool m_committed = false;
 };
