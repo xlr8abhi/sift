@@ -1,6 +1,7 @@
 #pragma once
 
 #include <QDialog>
+#include <QPointer>
 #include <QString>
 
 class QCheckBox;
@@ -24,6 +25,8 @@ public:
 protected:
     bool eventFilter(QObject *watched, QEvent *event) override;
     void paintEvent(QPaintEvent *event) override;
+    void showEvent(QShowEvent *event) override;
+    void hideEvent(QHideEvent *event) override;
 
 private:
     void onSaveClicked();
@@ -33,6 +36,7 @@ private:
     QCheckBox *m_unformattedCheck;
     QLabel *m_errorLabel;
     QPushButton *m_saveBtn;
+    QPointer<QWidget> m_blurTarget;
     QString m_defaultFileName;
     QString m_formattedDefaultPath;
     QString m_rawDefaultPath;

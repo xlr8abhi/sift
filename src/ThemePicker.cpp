@@ -30,6 +30,17 @@ namespace {
 
 enum class Glyph { None, Moon, Sun };
 
+// The picker ignores the app-wide font size and weight (Settings): everything in it is 11 pt, normal weight.
+constexpr qreal kPickerPt = 11.0;
+
+QFont pickerMono()
+{
+    QFont f = QFontDatabase::systemFont(QFontDatabase::FixedFont);
+    f.setPointSizeF(kPickerPt);
+    f.setWeight(QFont::Normal);
+    return f;
+}
+
 QColor mixColors(const QColor &a, const QColor &b, qreal t)
 {
     return QColor::fromRgbF(a.redF() * (1 - t) + b.redF() * t,
@@ -188,7 +199,7 @@ public:
         painter->setPen(QPen(tileEdge, 1));
         painter->setBrush(tileBg);
         painter->drawRoundedRect(tile.adjusted(0.5, 0.5, -0.5, -0.5), 6, 6);
-        QFont tileFont = AppFont::mono();
+        QFont tileFont = pickerMono();
         tileFont.setBold(true);
         tileFont.setPointSizeF(qMax(7.5, tileFont.pointSizeF() - 1.5));
         painter->setFont(tileFont);
@@ -228,7 +239,7 @@ public:
         if (isOriginal)
             badgeW = badgeFm.horizontalAdvance(badgeText) + 14;
 
-        QFont font = AppFont::mono();
+        QFont font = pickerMono();
         font.setBold(selected || isOriginal);
         const QFontMetrics nameFm(font);
         const int nameMax = qMax(40, nameRight - nameLeft - (isOriginal ? badgeW + 8 : 0));
@@ -266,7 +277,7 @@ public:
     explicit ThemePreview(QWidget *parent = nullptr)
         : QWidget(parent)
     {
-        setMinimumWidth(340);
+        setMinimumWidth(300);
     }
 
     void setTheme(const Theme &theme, bool active)
@@ -301,9 +312,9 @@ protected:
         int y = margin;
 
         // Title + status line.
-        QFont titleFont = AppFont::mono();
+        QFont titleFont = pickerMono();
         titleFont.setBold(true);
-        titleFont.setPointSizeF(titleFont.pointSizeF() + 3);
+        titleFont.setPointSizeF(12.0);
         const QFontMetrics titleFm(titleFont);
         const int titleW = w;
         p.setFont(titleFont);
@@ -312,13 +323,16 @@ protected:
                    titleFm.elidedText(t.name, Qt::ElideRight, titleW));
         y += titleFm.height() + 2;
 
-        const QFont subFont = font();
+        QFont subFont = font();
+        subFont.setPointSizeF(9.0);
         const QFontMetrics subFm(subFont);
         const QString status = m_active ? QObject::tr("Currently active") : QObject::tr("Previewing, not applied yet");
         p.setFont(subFont);
         p.setPen(dim);
+        const QString modeLine = (t.dark ? QObject::tr("Dark theme") : QObject::tr("Light theme"))
+                                 + QStringLiteral(" · ") + status;
         p.drawText(QRect(margin, y, w, subFm.height()), Qt::AlignVCenter | Qt::AlignLeft,
-                   (t.dark ? QObject::tr("Dark theme") : QObject::tr("Light theme")) + QStringLiteral(" · ") + status);
+                   subFm.elidedText(modeLine, Qt::ElideRight, w));
         y += subFm.height() + 12;
 
         // Code sample, coloured like the app's JSON view (base16 slots, falling back to base30).
@@ -339,7 +353,8 @@ protected:
             {{QStringLiteral("}"), fg}},
         };
 
-        const QFont codeFont = AppFont::mono();
+        QFont codeFont = pickerMono();
+        codeFont.setPointSizeF(9.0);
         const QFontMetrics codeFm(codeFont);
         const int lineH = codeFm.height() + 4;
         const int pad = 12;
@@ -365,12 +380,17 @@ protected:
         y = int(card.bottom()) + 16;
 
         // Palette: base colours with hex values, then the six accents.
-        QFont hexFont = AppFont::mono();
-        hexFont.setPointSizeF(qMax(7.5, hexFont.pointSizeF() - 1.5));
+        QFont hexFont = pickerMono();
+        hexFont.setPointSizeF(8.0);
         const QFontMetrics hexFm(hexFont);
         QColor edge = text;
         edge.setAlpha(55);
-        const int labelW = 64;
+        const int labelW = qMax(subFm.horizontalAdvance(QObject::tr("Base")),
+                                subFm.horizontalAdvance(QObject::tr("Accents")));
+        const int nAccents = int(accentKeys().size());
+        const int accentsW = nAccents * 30 + (nAccents - 1) * 6;
+        // Swatches sit against the right edge; never closer than 12px to the row labels.
+        const qreal swatchX = qMax<qreal>(margin + labelW + 12, width() - margin - accentsW);
         const int rowH = 26;
 
         auto label = [&](int rowY, const QString &s) {
@@ -385,7 +405,7 @@ protected:
         };
 
         label(y, QObject::tr("Base"));
-        qreal x = margin + labelW;
+        qreal x = swatchX;
         for (const QColor &c : {bg, fg}) {
             const QString hex = c.name();
             swatch(QRectF(x, y, rowH, rowH), c);
@@ -398,10 +418,10 @@ protected:
         y += rowH + 10;
 
         label(y, QObject::tr("Accents"));
-        x = margin + labelW;
+        x = swatchX;
         for (const QString &k : accentKeys()) {
-            swatch(QRectF(x, y, 34, rowH), t.color(k, QColor(Qt::transparent)));
-            x += 34 + 8;
+            swatch(QRectF(x, y, 30, rowH), t.color(k, QColor(Qt::transparent)));
+            x += 30 + 6;
         }
     }
 
@@ -419,6 +439,12 @@ ThemePicker::ThemePicker(QWidget *parent)
     setAttribute(Qt::WA_TranslucentBackground);
     resize(748, 500);
 
+    // Fixed font for the whole dialog (children inherit it), independent of the app font settings.
+    QFont base = font();
+    base.setPointSizeF(kPickerPt);
+    base.setWeight(QFont::Normal);
+    setFont(base);
+
     const auto &themes = ThemeManager::instance().all();
     int darkCount = 0;
     for (const Theme &theme : themes) {
@@ -431,17 +457,19 @@ ThemePicker::ThemePicker(QWidget *parent)
     m_search->setObjectName("filter");
     m_search->setPlaceholderText(tr("Search themes…"));
     m_search->setClearButtonEnabled(true);
-    m_search->setFont(AppFont::mono());
+    m_search->setFont(pickerMono());
     m_search->installEventFilter(this);
 
     m_count = new QLabel;
     m_count->setObjectName("meta");
-    m_count->setFont(AppFont::mono());
+    m_count->setFont(pickerMono());
     m_count->setAlignment(Qt::AlignCenter);
     m_count->setMinimumWidth(96);
     m_count->setStyleSheet(
         "QLabel#meta { background: palette(alternate-base); border: 1px solid palette(mid); "
         "border-radius: 6px; padding: 4px 10px; }");
+
+    QList<QWidget *> monoWidgets{m_search, m_count};
 
     m_preview = new ThemePreview;
 
@@ -482,7 +510,7 @@ ThemePicker::ThemePicker(QWidget *parent)
     m_list->setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
     m_list->setStyleSheet("QListWidget { background: transparent; }");
     m_list->viewport()->setAutoFillBackground(false);
-    m_list->setFixedWidth(391);
+    m_list->setFixedWidth(430);
     new KineticScroll(m_list);
 
     auto *searchRow = new QHBoxLayout;
@@ -516,7 +544,8 @@ ThemePicker::ThemePicker(QWidget *parent)
     auto addKey = [&](const QString &key, const QString &what) {
         auto *cap = new QLabel(key);
         cap->setObjectName("keycap");
-        cap->setFont(AppFont::mono());
+        cap->setFont(pickerMono());
+        monoWidgets.append(cap);
         cap->setStyleSheet(
             "QLabel#keycap { background: palette(alternate-base); border: 1px solid palette(mid); "
             "border-radius: 5px; padding: 1px 6px; }");
@@ -540,9 +569,9 @@ ThemePicker::ThemePicker(QWidget *parent)
     m_apply->setAutoDefault(false);
     m_apply->setStyleSheet(
         "QPushButton#applyTheme { background: palette(highlight); color: palette(highlighted-text); "
-        "border: none; border-radius: 6px; padding: 6px 18px; font-weight: 600; }"
+        "border: none; border-radius: 6px; padding: 6px 18px; }"
         "QPushButton#applyTheme:disabled { background: palette(alternate-base); color: palette(window-text); "
-        "border: 1px solid palette(mid); font-weight: 400; }");
+        "border: 1px solid palette(mid); }");
     connect(m_apply, &QPushButton::clicked, this, &ThemePicker::accept);
     footer->addWidget(cancel);
     footer->addWidget(m_apply);
@@ -577,6 +606,16 @@ ThemePicker::ThemePicker(QWidget *parent)
     });
     // A click previews (the row is already highlighted); double-click, Enter or "Apply theme" commits.
     connect(m_list, &QListWidget::itemDoubleClicked, this, [this] { accept(); });
+
+    // Give every child an explicit font: a font set on the widget itself beats the per-class fonts the
+    // platform theme and the app-wide font setting put on buttons, labels and tool buttons.
+    const auto children = findChildren<QWidget *>();
+    for (QWidget *w : children) {
+        if (!monoWidgets.contains(w))
+            w->setFont(base);
+    }
+    for (QWidget *w : monoWidgets)
+        w->setFont(pickerMono());
 
     refill();
     m_search->setFocus();

@@ -9,10 +9,12 @@
 #include <QEventLoop>
 #include <QFileDialog>
 #include <QFileInfo>
+#include <QGraphicsBlurEffect>
 #include <QHBoxLayout>
 #include <QKeyEvent>
 #include <QLabel>
 #include <QLineEdit>
+#include <QMainWindow>
 #include <QPainter>
 #include <QPushButton>
 #include <QVBoxLayout>
@@ -217,6 +219,31 @@ void SaveResponseDialog::paintEvent(QPaintEvent *)
     painter.setBrush(palette().color(QPalette::Window));
     painter.setPen(QPen(palette().color(QPalette::Mid), 1));
     painter.drawRoundedRect(bounds, 10, 10);
+}
+
+void SaveResponseDialog::showEvent(QShowEvent *event)
+{
+    // Blur the app behind the dialog (same effect as the theme picker).
+    if (!m_blurTarget) {
+        if (auto *mw = qobject_cast<QMainWindow *>(parentWidget() ? parentWidget()->window() : nullptr))
+            m_blurTarget = mw->centralWidget();
+        if (m_blurTarget) {
+            auto *blur = new QGraphicsBlurEffect(m_blurTarget);
+            blur->setBlurRadius(7);
+            blur->setBlurHints(QGraphicsBlurEffect::QualityHint);
+            m_blurTarget->setGraphicsEffect(blur);
+        }
+    }
+    QDialog::showEvent(event);
+}
+
+void SaveResponseDialog::hideEvent(QHideEvent *event)
+{
+    if (m_blurTarget) {
+        m_blurTarget->setGraphicsEffect(nullptr);
+        m_blurTarget = nullptr;
+    }
+    QDialog::hideEvent(event);
 }
 
 bool SaveResponseDialog::unformatted() const

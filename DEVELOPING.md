@@ -580,6 +580,12 @@ search field keeps the keyboard.
   `hideEvent` removes it. It blurs live content, so the theme preview stays visible, softened. If it
   feels slow with many tabs open, switch the hint to `PerformanceHint` or lower the radius. Qt
   cannot blur the desktop or other windows, only this one.
+- **Fixed font.** The picker does not follow the Settings font size or weight: the dialog font is set
+  to 11 pt, normal weight, and `pickerMono()` gives the same for the monospace parts. The constructor
+  also calls `setFont` on every child widget, because the per-class fonts the platform theme and the
+  app font setting put on buttons, labels and tool buttons would otherwise win over the parent's font.
+  Do not use `AppFont::mono()` in this file. The preview pane uses its own fixed sizes (title 12 pt,
+  code 9 pt, labels 9 pt, hex values 8 pt).
 
 ## Preview tab
 
