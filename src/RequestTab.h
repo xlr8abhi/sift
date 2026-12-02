@@ -67,11 +67,13 @@ public:
     void toggleResponseZoom();
     void setBookmarked(bool bookmarked);
     bool isBookmarked() const { return m_bookmarked; }
+    QString selectionSummary() const;
 
 signals:
     void completed(const QJsonObject &request, int status, const QString &reason, qint64 ms, qint64 size);
     void summaryChanged();
     void bookmarkRequested();
+    void selectionInfoChanged(const QString &info);
     // The wrap button was clicked; the window applies it to every tab
     void wrapToggled(bool on);
 
@@ -113,6 +115,7 @@ private:
     void paintMatches(bool jump);
     void stepMatch(int delta);
     void stopScrolling();
+    void emitSelectionInfo();
 
     static QString formatSize(qint64 bytes);
 

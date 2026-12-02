@@ -67,7 +67,7 @@ Most modern API clients (Postman, Insomnia, HTTPie Desktop) are heavy Electron a
 
 ### 🎨 Themes & Customization
 - **Theme Engine:** Fully compatible with your system KDE palette or 60+ built-in [NvChad (base46)](https://github.com/NvChad/base46) themes.
-- **Live Theme Picker:** Instant live preview with `Alt+T`, `All / Dark / Light` filter chips, color swatches, and active theme badge.
+- **Live Theme Picker:** Open it with `Alt+T`. A two-pane dialog: search and an `All / Dark / Light` filter (with counts) on the left, where every row shows the theme's own "Aa" tile, six accent dots, a dark/light icon and an `Active` badge. A preview pane on the right shows the highlighted theme as a code sample with its base colours and accents. The whole app previews the theme live as you arrow through the list, and the window behind the dialog is softly blurred. `Enter`, double-click or **Apply theme** keeps it; `Esc` puts the old theme back.
 - **Typography:** Stepper and presets for application-wide monospace font size and weight.
 
 ---

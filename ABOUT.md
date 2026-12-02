@@ -98,7 +98,7 @@ These are the rules every change is judged against.
 | Search | `Ctrl+F` in the response, with match navigation |
 | History | Automatic, one file per request, instant filter |
 | Tabs | Independent cookie jars, restored on restart, side-by-side or stacked layout |
-| Themes | Your KDE theme, or any NvChad (base46) theme, with a live picker |
+| Themes | Your KDE theme, or any NvChad (base46) theme, with a live picker: search, per-theme previews, and a blurred backdrop |
 | Settings | App-wide font size and weight |
 | Keyboard | Everything, listed on `F1` |
 

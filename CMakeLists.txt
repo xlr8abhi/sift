@@ -30,6 +30,8 @@ add_executable(sift
   src/BookmarkList.cpp
   src/SaveResponseDialog.h
   src/SaveResponseDialog.cpp
+  src/ShortcutsDialog.h
+  src/ShortcutsDialog.cpp
   src/SettingsWidgets.h
   src/SettingsWidgets.cpp
   src/DocTabBar.h

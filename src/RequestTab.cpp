@@ -975,7 +975,11 @@ RequestTab::RequestTab(QWidget *parent)
             ensureRenderLoaded();
         updateSearch(false);
         updatePathBar();
+        emitSelectionInfo();
     });
+    for (QPlainTextEdit *viewer : {static_cast<QPlainTextEdit *>(m_pretty), m_raw, m_headers, m_bodyText})
+        connect(viewer, &QPlainTextEdit::selectionChanged, this, &RequestTab::emitSelectionInfo);
+    connect(m_render, &QTextBrowser::selectionChanged, this, &RequestTab::emitSelectionInfo);
 
     connect(m_send, &QPushButton::clicked, this, [this] {
         if (m_reply)
@@ -1373,6 +1377,45 @@ QString RequestTab::formatSize(qint64 bytes)
     if (bytes < 1024 * 1024)
         return QString("%1 KB").arg(bytes / 1024.0, 0, 'f', 2);
     return QString("%1 MB").arg(bytes / (1024.0 * 1024.0), 0, 'f', 2);
+}
+
+QString RequestTab::selectionSummary() const
+{
+    QTextCursor cur;
+    QWidget *fw = QApplication::focusWidget();
+    if (auto *plain = qobject_cast<QPlainTextEdit *>(fw); plain && isAncestorOf(plain) && plain->textCursor().hasSelection()) {
+        cur = plain->textCursor();
+    } else if (auto *rich = qobject_cast<QTextEdit *>(fw); rich && isAncestorOf(rich) && rich->textCursor().hasSelection()) {
+        cur = rich->textCursor();
+    } else if (m_responseStack->currentWidget() == m_tabs) {
+        if (m_tabs->currentWidget() == m_render)
+            cur = m_render->textCursor();
+        else if (QPlainTextEdit *edit = currentViewer())
+            cur = edit->textCursor();
+    }
+
+    if (!cur.hasSelection())
+        return QString();
+
+    const QString sel = cur.selectedText();
+    qint64 bytes = 0;
+    for (QChar ch : sel) {
+        const ushort u = ch.unicode();
+        if (u == 0x2029 || u < 0x80)
+            bytes += 1;
+        else if (u < 0x800)
+            bytes += 2;
+        else if (u >= 0xD800 && u <= 0xDBFF)
+            bytes += 2;
+        else
+            bytes += 3;
+    }
+    return formatSize(bytes);
+}
+
+void RequestTab::emitSelectionInfo()
+{
+    emit selectionInfoChanged(selectionSummary());
 }
 
 QPlainTextEdit *RequestTab::currentViewer() const

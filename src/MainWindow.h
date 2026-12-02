@@ -101,6 +101,7 @@ private:
     ThemeRow *m_themeRow = nullptr;
     QLabel *m_dataCount = nullptr;
     QLabel *m_bookmarkDataCount = nullptr;
+    QLabel *m_selectionInfo = nullptr;
 
     bool m_ctrlTapClean = false;
     bool m_altTapClean = false;

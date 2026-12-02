@@ -11,6 +11,7 @@
 #include "RequestTab.h"
 #include "AppFont.h"
 #include "SideRail.h"
+#include "ShortcutsDialog.h"
 #include "Theme.h"
 #include "ThemePicker.h"
 
@@ -552,6 +553,9 @@ MainWindow::MainWindow(QWidget *parent)
     centralLayout->addWidget(mainSplit);
     setCentralWidget(central);
 
+    m_selectionInfo = new QLabel;
+    m_selectionInfo->setObjectName("meta");
+    statusBar()->addWidget(m_selectionInfo);
     auto *hint = new QLabel(tr("Ctrl+Enter send  ·  Ctrl+L url  ·  F1 help"));
     statusBar()->addPermanentWidget(hint);
     statusBar()->setSizeGripEnabled(false);
@@ -595,6 +599,10 @@ MainWindow::MainWindow(QWidget *parent)
     connect(m_bookmarkTree, &QTreeWidget::itemClicked, this, openBm);
     connect(m_bookmarkTree, &BookmarkTree::enterPressed, this, openBm);
 
+    connect(m_tabs, &QTabWidget::currentChanged, this, [this] {
+        if (m_selectionInfo)
+            m_selectionInfo->setText(currentTab() ? currentTab()->selectionSummary() : QString());
+    });
     connect(&ThemeManager::instance(), &ThemeManager::changed, this, &MainWindow::onThemeChanged);
 
     m_entries = m_store.loadAll();
@@ -675,6 +683,10 @@ RequestTab *MainWindow::addTab()
             });
     connect(tab, &RequestTab::summaryChanged, this, [this, tab] { updateTabTitle(tab); });
     connect(tab, &RequestTab::bookmarkRequested, this, [this, tab] { bookmarkTab(m_tabs->indexOf(tab)); });
+    connect(tab, &RequestTab::selectionInfoChanged, this, [this, tab](const QString &info) {
+        if (tab == currentTab() && m_selectionInfo)
+            m_selectionInfo->setText(info);
+    });
 
     const int index = m_tabs->addTab(tab, tr("New request"));
     m_tabs->setCurrentIndex(index);
@@ -1026,42 +1038,8 @@ void MainWindow::clearHistory()
 
 void MainWindow::showShortcuts()
 {
-    static const QList<QPair<QString, QString>> rows = {
-        {"Send request", "Ctrl+Enter"},
-        {"Focus URL", "Ctrl+L"},
-        {"New tab / close tab", "Ctrl+T / Ctrl+W"},
-        {"Bookmark tab", "Ctrl+D"},
-        {"Next / previous tab", "Ctrl+Tab / Ctrl+Shift+Tab"},
-        {"Request: Preview / Params / Headers / Body", "Ctrl+1 / 2 / 3 / 4"},
-        {"Copy the previewed request (in Preview)", "C"},
-        {"Response: Pretty / Raw / Headers / Render", "Alt+1 / 2 / 3 / 4"},
-        {"Search in response", "Ctrl+F"},
-        {"Copy the whole response / the JSON path of the current line", "Ctrl+Shift+C / Ctrl+Alt+C"},
-        {"Save raw response to disk", "Ctrl+S"},
-        {"Copy the JSON path of a line in Pretty", "Ctrl+click the line"},
-        {"Copy the value of one header (Headers, Table view)", "Ctrl+click the row"},
-        {"Next / previous match", "Enter / Shift+Enter"},
-        {"Close search / cancel the running request", "Esc"},
-        {"Wrap lines", "Alt+Z"},
-        {"Toggle sidebar", "Ctrl+B"},
-        {"Toggle history", "Ctrl+H"},
-        {"Toggle bookmarks", "Ctrl+Shift+B"},
-        {"Toggle settings", "Ctrl+,"},
-        {"Side by side or stacked", "Ctrl+\\"},
-        {"Zoom request pane", "Ctrl+Ctrl"},
-        {"Zoom response pane", "Alt+Alt"},
-        {"Open history item (in a new tab if this one is in use)", "Enter or click"},
-        {"Open history item in a new tab", "Shift+Enter or Shift+click"},
-        {"Theme picker", "Alt+T"},
-        {"Menus in window or Global Menu", "Ctrl+M"},
-        {"Keyboard shortcuts", "F1"},
-        {"Quit", "Ctrl+Q"},
-    };
-    QString html = "<table cellpadding='4'>";
-    for (const auto &row : rows)
-        html += QString("<tr><td>%1</td><td><code>%2</code></td></tr>").arg(row.first, row.second);
-    html += "</table>";
-    QMessageBox::information(this, tr("Keyboard shortcuts"), html);
+    ShortcutsDialog dlg(this);
+    dlg.exec();
 }
 
 void MainWindow::recordHistory(const QJsonObject &request, int status, const QString &reason, qint64 ms, qint64 size)
