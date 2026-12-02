@@ -140,7 +140,7 @@ public:
 
     QSize sizeHint(const QStyleOptionViewItem &, const QModelIndex &) const override
     {
-        return {0, 46};
+        return {0, 40};
     }
 
     void paint(QPainter *painter, const QStyleOptionViewItem &option, const QModelIndex &index) const override
@@ -178,7 +178,7 @@ public:
         // "Aa" tile painted with the theme's own background and foreground.
         const QColor tileBg = theme.color("black", option.palette.color(QPalette::Base));
         const QColor tileFg = themeFg(theme);
-        const QRectF tile(row.left() + 10, cy - 13, 34, 26);
+        const QRectF tile(row.left() + 10, cy - 12, 32, 24);
         QColor tileEdge = tileFg;
         tileEdge.setAlpha(70);
         painter->setPen(QPen(tileEdge, 1));
@@ -211,6 +211,7 @@ public:
             badgeW = badgeFm.horizontalAdvance(badgeText) + 14;
 
         QFont font = pickerMono();
+        font.setPointSizeF(9.5);
         font.setBold(selected || isOriginal);
         const QFontMetrics nameFm(font);
         const int nameMax = qMax(40, nameRight - nameLeft - (isOriginal ? badgeW + 8 : 0));
@@ -292,19 +293,11 @@ protected:
         p.setPen(text);
         p.drawText(QRect(margin, y, titleW, titleFm.height()), Qt::AlignVCenter | Qt::AlignLeft,
                    titleFm.elidedText(t.name, Qt::ElideRight, titleW));
-        y += titleFm.height() + 2;
+        y += titleFm.height() + 10;
 
         QFont subFont = font();
         subFont.setPointSizeF(9.0);
         const QFontMetrics subFm(subFont);
-        const QString status = m_active ? QObject::tr("Currently active") : QObject::tr("Previewing, not applied yet");
-        p.setFont(subFont);
-        p.setPen(dim);
-        const QString modeLine = (t.dark ? QObject::tr("Dark theme") : QObject::tr("Light theme"))
-                                 + QStringLiteral(" · ") + status;
-        p.drawText(QRect(margin, y, w, subFm.height()), Qt::AlignVCenter | Qt::AlignLeft,
-                   subFm.elidedText(modeLine, Qt::ElideRight, w));
-        y += subFm.height() + 10;
 
         // Code sample, coloured like the app's JSON view (base16 slots, falling back to base30).
         const QColor key = t.c16.value("base0D", t.color("blue", fg));
@@ -493,11 +486,12 @@ ThemePicker::ThemePicker(QWidget *parent)
     auto addKey = [&](const QString &key, const QString &what) {
         auto *cap = new QLabel(key);
         cap->setObjectName("keycap");
-        cap->setFont(pickerMono());
-        monoWidgets.append(cap);
+        QFont kf = pickerMono();
+        kf.setPointSizeF(9.0);
+        cap->setFont(kf);
         cap->setStyleSheet(
             "QLabel#keycap { background: palette(alternate-base); border: 1px solid palette(mid); "
-            "border-radius: 5px; padding: 1px 6px; }");
+            "border-radius: 5px; padding: 1px 5px; }");
         auto *desc = new QLabel(what);
         desc->setObjectName("meta");
         footer->addWidget(cap);
@@ -562,7 +556,7 @@ ThemePicker::ThemePicker(QWidget *parent)
     // platform theme and the app-wide font setting put on buttons, labels and tool buttons.
     const auto children = findChildren<QWidget *>();
     for (QWidget *w : children) {
-        if (!monoWidgets.contains(w))
+        if (!monoWidgets.contains(w) && w->objectName() != "keycap")
             w->setFont(base);
     }
     for (QWidget *w : monoWidgets)
