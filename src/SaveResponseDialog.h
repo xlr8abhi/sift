@@ -21,6 +21,7 @@ public:
     bool unformatted() const;
 
 protected:
+    bool eventFilter(QObject *watched, QEvent *event) override;
     void paintEvent(QPaintEvent *event) override;
 
 private:
@@ -34,6 +35,8 @@ private:
     QString m_defaultFileName;
     QString m_formattedDefaultPath;
     QString m_rawDefaultPath;
+    QString m_lastFileName;
+    bool m_justPasted = false;
     bool m_pathEditedByUser = false;
     QString m_pendingOverwrite;
     QString m_resolvedDir;

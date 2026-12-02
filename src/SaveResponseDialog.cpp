@@ -2,11 +2,14 @@
 #include "AppFont.h"
 #include "Theme.h"
 
+#include <QApplication>
 #include <QCheckBox>
+#include <QClipboard>
 #include <QDir>
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QHBoxLayout>
+#include <QKeyEvent>
 #include <QLabel>
 #include <QLineEdit>
 #include <QPainter>
@@ -57,6 +60,7 @@ SaveResponseDialog::SaveResponseDialog(const QString &defaultDir, const QString 
         : defaultFileName + "_raw";
     m_formattedDefaultPath = QDir(defaultDir).filePath(defaultFileName);
     m_rawDefaultPath = QDir(defaultDir).filePath(rawFileName);
+    m_lastFileName = defaultUnformatted ? rawFileName : defaultFileName;
 
     auto *pathRow = new QHBoxLayout;
     pathRow->setSpacing(8);
@@ -64,6 +68,7 @@ SaveResponseDialog::SaveResponseDialog(const QString &defaultDir, const QString 
     m_pathEdit->setFont(AppFont::mono());
     m_pathEdit->setText(defaultUnformatted ? m_rawDefaultPath : m_formattedDefaultPath);
     m_pathEdit->setPlaceholderText(QDir(QDir::homePath()).filePath(defaultFileName));
+    m_pathEdit->installEventFilter(this);
     auto *browseBtn = new QPushButton(tr("Browse…"), this);
     browseBtn->setAutoDefault(false);
     connect(browseBtn, &QPushButton::clicked, this, &SaveResponseDialog::browseFile);
@@ -74,8 +79,11 @@ SaveResponseDialog::SaveResponseDialog(const QString &defaultDir, const QString 
     m_unformattedCheck = new QCheckBox(tr("Raw"), this);
     m_unformattedCheck->setChecked(defaultUnformatted);
     connect(m_unformattedCheck, &QCheckBox::toggled, this, [this](bool checked) {
-        if (!m_pathEditedByUser)
-            m_pathEdit->setText(checked ? m_rawDefaultPath : m_formattedDefaultPath);
+        if (!m_pathEditedByUser) {
+            const QString nextPath = checked ? m_rawDefaultPath : m_formattedDefaultPath;
+            m_lastFileName = QFileInfo(nextPath).fileName();
+            m_pathEdit->setText(nextPath);
+        }
     });
     mainLayout->addWidget(m_unformattedCheck);
 
@@ -102,8 +110,37 @@ SaveResponseDialog::SaveResponseDialog(const QString &defaultDir, const QString 
     buttonRow->addWidget(m_saveBtn);
     mainLayout->addLayout(buttonRow);
 
-    connect(m_pathEdit, &QLineEdit::textEdited, this, [this] {
+    connect(m_pathEdit, &QLineEdit::textEdited, this, [this](const QString &text) {
+        const bool pasted = m_justPasted || text.trimmed() == QApplication::clipboard()->text().trimmed();
+        m_justPasted = false;
         m_pathEditedByUser = true;
+
+        if (pasted && !m_lastFileName.isEmpty()) {
+            const QString trimmed = text.trimmed();
+            const QString expanded = expandHome(trimmed);
+            const QFileInfo info(QDir::cleanPath(expanded));
+            if ((info.exists() && info.isDir()) || trimmed.endsWith('/')) {
+                const QString baseDir = expanded.endsWith('/') && expanded.size() > 1
+                    ? expanded.left(expanded.size() - 1)
+                    : expanded;
+                const QString combined = QDir(baseDir).filePath(m_lastFileName);
+                m_pathEdit->setText(combined);
+                const int slash = combined.lastIndexOf('/');
+                const int nameStart = slash + 1;
+                const int dot = m_lastFileName.lastIndexOf('.');
+                const int selLen = dot > 0 ? dot : m_lastFileName.size();
+                m_pathEdit->setSelection(nameStart, selLen);
+                return;
+            }
+        }
+
+        const QString expanded = expandHome(text.trimmed());
+        const QFileInfo info(QDir::cleanPath(expanded));
+        if (!text.trimmed().endsWith('/') && !(info.exists() && info.isDir())) {
+            const QString fname = info.fileName();
+            if (!fname.isEmpty() && fname != "." && fname != "..")
+                m_lastFileName = fname;
+        }
     });
     connect(m_pathEdit, &QLineEdit::textChanged, this, [this] {
         if (!m_pendingOverwrite.isEmpty()) {
@@ -125,6 +162,23 @@ SaveResponseDialog::SaveResponseDialog(const QString &defaultDir, const QString 
         adjustSize();
         move(win->mapToGlobal(win->rect().center()) - rect().center());
     }
+}
+
+bool SaveResponseDialog::eventFilter(QObject *watched, QEvent *event)
+{
+    if (watched == m_pathEdit && event->type() == QEvent::KeyPress) {
+        auto *ke = static_cast<QKeyEvent *>(event);
+        if (ke->matches(QKeySequence::Paste)
+            || ((ke->modifiers() & (Qt::ControlModifier | Qt::ShiftModifier)) == (Qt::ControlModifier | Qt::ShiftModifier)
+                && ke->key() == Qt::Key_V)) {
+            m_justPasted = true;
+        }
+    } else if (watched == m_pathEdit && event->type() == QEvent::MouseButtonRelease) {
+        auto *me = static_cast<QMouseEvent *>(event);
+        if (me->button() == Qt::MiddleButton)
+            m_justPasted = true;
+    }
+    return QDialog::eventFilter(watched, event);
 }
 
 void SaveResponseDialog::paintEvent(QPaintEvent *)
