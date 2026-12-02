@@ -627,6 +627,7 @@ namespace {
 void setupViewer(QPlainTextEdit *edit)
 {
     edit->setReadOnly(true);
+    edit->setTextInteractionFlags(Qt::TextSelectableByMouse | Qt::TextSelectableByKeyboard);
     edit->setLineWrapMode(QPlainTextEdit::NoWrap);
     edit->setFont(AppFont::mono());
     static_cast<FoldingEdit *>(edit)->updateGutterWidth();
@@ -1296,6 +1297,7 @@ void RequestTab::clearMeta()
     m_metaSize.clear();
     m_metaMs = -1;
     m_redirectCount = 0;
+    m_contentType.clear();
     m_receivedAt = QDateTime();
     m_ageTimer->stop();
     m_meta->clear();
@@ -1586,11 +1588,19 @@ void RequestTab::saveResponse()
     const bool isMarkup = !isJson && (isHtml || m_htmlPretty->document() != nullptr || trimmed.startsWith('<'));
 
     QString defaultName = QStringLiteral("resp.txt");
-    if (isHtml)
+    if (m_contentType.contains("javascript") || m_contentType.contains("ecmascript"))
+        defaultName = QStringLiteral("script.js");
+    else if (m_contentType.contains("css"))
+        defaultName = QStringLiteral("style.css");
+    else if (m_contentType.contains("csv"))
+        defaultName = QStringLiteral("data.csv");
+    else if (m_contentType.contains("svg"))
+        defaultName = QStringLiteral("image.svg");
+    else if (isHtml || m_contentType.contains("html"))
         defaultName = QStringLiteral("page.html");
-    else if (isJson)
+    else if (isJson || m_contentType.contains("json"))
         defaultName = QStringLiteral("resp.json");
-    else if (isMarkup)
+    else if (isMarkup || m_contentType.contains("xml"))
         defaultName = QStringLiteral("resp.xml");
 
     SaveResponseDialog dlg(defaultDir, defaultName, defaultUnformatted, this);
@@ -1884,6 +1894,7 @@ void RequestTab::onFinished(QNetworkReply *reply)
     const QJsonDocument doc = QJsonDocument::fromJson(body, &parseError);
     const bool isJson = parseError.error == QJsonParseError::NoError;
     const QString contentType = QString::fromUtf8(reply->header(QNetworkRequest::ContentTypeHeader).toByteArray()).toLower();
+    m_contentType = contentType;
     const QString head = rawText.left(512).trimmed().toLower();
     const bool isMarkup = !isJson && !oversized
         && (contentType.contains("html") || contentType.contains("xml") || head.startsWith('<'));

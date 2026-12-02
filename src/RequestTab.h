@@ -163,6 +163,7 @@ private:
     int m_prettyGeneration = 0;
     bool m_renderLoaded = false;
     QString m_renderHtml;
+    QString m_contentType;
     QSet<QUrl> m_renderRequested;
     QList<QNetworkReply *> m_renderImages;
     QPlainTextEdit *m_raw;

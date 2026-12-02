@@ -149,30 +149,34 @@ void SaveResponseDialog::onSaveClicked()
 
     const QString cleaned = QDir::cleanPath(rawPath);
     const QFileInfo info(cleaned);
-    QString target;
-
-    if (info.exists() && info.isDir()) {
-        target = QDir(info.absoluteFilePath()).filePath(m_defaultFileName);
-    } else if (rawPath.endsWith('/')) {
-        showError(tr("Folder does not exist."));
-        return;
-    } else {
-        const QFileInfo parentInfo(info.path());
-        if (!parentInfo.exists()) {
+    if (rawPath.endsWith('/')) {
+        if (!info.exists()) {
             showError(tr("Folder does not exist."));
             return;
         }
-        if (!parentInfo.isDir()) {
-            showError(tr("Parent path is a file, not a folder."));
-            return;
-        }
-        const QString fileName = info.fileName();
-        if (fileName.isEmpty() || fileName == "." || fileName == "..") {
-            showError(tr("Please enter a valid file name."));
-            return;
-        }
-        target = QDir(parentInfo.absoluteFilePath()).filePath(fileName);
+        showError(tr("Please enter a file name."));
+        return;
     }
+    if (info.exists() && info.isDir()) {
+        showError(tr("Please enter a file name."));
+        return;
+    }
+
+    const QFileInfo parentInfo(info.path());
+    if (!parentInfo.exists()) {
+        showError(tr("Folder does not exist."));
+        return;
+    }
+    if (!parentInfo.isDir()) {
+        showError(tr("Parent path is a file, not a folder."));
+        return;
+    }
+    const QString fileName = info.fileName();
+    if (fileName.isEmpty() || fileName == "." || fileName == "..") {
+        showError(tr("Please enter a valid file name."));
+        return;
+    }
+    const QString target = QDir(parentInfo.absoluteFilePath()).filePath(fileName);
 
     if (QFileInfo::exists(target) && m_pendingOverwrite != target) {
         m_pendingOverwrite = target;
