@@ -63,6 +63,8 @@ public:
     // Copies the JSON path of the line you are on (shown in the bar under Pretty)
     void copyPath();
     void setSideBySide(bool on);
+    void toggleRequestZoom();
+    void toggleResponseZoom();
     void setBookmarked(bool bookmarked);
     bool isBookmarked() const { return m_bookmarked; }
 
@@ -79,6 +81,9 @@ protected:
 
 private:
     enum class BadgeKind { Idle, Pending, Ok, Warn, Err };
+    enum class ZoomMode { None, Request, Response };
+
+    void toggleZoom(ZoomMode target);
 
     void onFinished(QNetworkReply *reply);
     BuiltRequest buildRequest() const;
@@ -124,7 +129,9 @@ private:
     RequestPreview *m_previewPane;
     QSplitter *m_splitter;
 
+    QWidget *m_responsePane = nullptr;
     QTabWidget *m_reqTabs = nullptr;
+    IconButton *m_reqZoomBtn = nullptr;
     KeyValueTable *m_params;
     KeyValueTable *m_reqHeaders;
     QComboBox *m_bodyType;
@@ -144,6 +151,7 @@ private:
     IconButton *m_wrapBtn;
     IconButton *m_copyBtn;
     IconButton *m_saveBtn;
+    IconButton *m_respZoomBtn;
     PathBar *m_pathBar;
     QTimer *m_ageTimer;
     QString m_metaSize;
@@ -179,6 +187,7 @@ private:
     bool m_wrap = false;
     bool m_sideBySide = false;
     bool m_resetSizes = false;
+    ZoomMode m_zoomMode = ZoomMode::None;
 
     QString m_rawResponse;
 };

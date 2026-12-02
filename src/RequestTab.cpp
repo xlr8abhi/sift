@@ -778,15 +778,19 @@ RequestTab::RequestTab(QWidget *parent)
     m_copyBtn->setToolTip(tr("Copy response (Ctrl+Shift+C)"));
     m_saveBtn = new IconButton(IconButton::Kind::Save);
     m_saveBtn->setToolTip(tr("Save response to disk (Ctrl+S)"));
+    m_respZoomBtn = new IconButton(IconButton::Kind::Zoom);
+    m_respZoomBtn->setToolTip(tr("Zoom response pane (Alt+Alt)"));
     statusRow->setSpacing(2);
     statusRow->addWidget(m_searchBtn);
     statusRow->addWidget(m_wrapBtn);
     statusRow->addWidget(m_copyBtn);
     statusRow->addWidget(m_saveBtn);
+    statusRow->addWidget(m_respZoomBtn);
     connect(m_searchBtn, &QAbstractButton::clicked, this, &RequestTab::openSearch);
     connect(m_wrapBtn, &QAbstractButton::clicked, this, [this](bool on) { emit wrapToggled(on); });
     connect(m_copyBtn, &QAbstractButton::clicked, this, &RequestTab::copyResponse);
     connect(m_saveBtn, &QAbstractButton::clicked, this, &RequestTab::saveResponse);
+    connect(m_respZoomBtn, &QAbstractButton::clicked, this, &RequestTab::toggleResponseZoom);
 
     m_pretty = new FoldingEdit;
     setupViewer(m_pretty);
@@ -902,8 +906,13 @@ RequestTab::RequestTab(QWidget *parent)
     m_reqTabs->addTab(bodyPage, tr("Body"));
     m_reqTabs->setCurrentIndex(1);
 
-    auto *responsePane = new QWidget;
-    auto *responseLayout = new QVBoxLayout(responsePane);
+    m_reqZoomBtn = new IconButton(IconButton::Kind::Zoom);
+    m_reqZoomBtn->setToolTip(tr("Zoom request pane (Ctrl+Ctrl)"));
+    m_reqTabs->setCornerWidget(m_reqZoomBtn, Qt::TopRightCorner);
+    connect(m_reqZoomBtn, &QAbstractButton::clicked, this, &RequestTab::toggleRequestZoom);
+
+    m_responsePane = new QWidget;
+    auto *responseLayout = new QVBoxLayout(m_responsePane);
     responseLayout->setContentsMargins(0, 0, 0, 0);
     responseLayout->addWidget(m_statusBar);
     responseLayout->addWidget(m_searchBar);
@@ -928,7 +937,7 @@ RequestTab::RequestTab(QWidget *parent)
 
     m_splitter = new QSplitter(Qt::Vertical);
     m_splitter->addWidget(m_reqTabs);
-    m_splitter->addWidget(responsePane);
+    m_splitter->addWidget(m_responsePane);
     m_splitter->setStretchFactor(0, 1);
     m_splitter->setStretchFactor(1, 3);
     m_splitter->setChildrenCollapsible(false);
@@ -1211,6 +1220,33 @@ void RequestTab::setSideBySide(bool on)
         applySplitSizes();
     else
         m_resetSizes = true;
+}
+
+void RequestTab::toggleRequestZoom()
+{
+    toggleZoom(ZoomMode::Request);
+}
+
+void RequestTab::toggleResponseZoom()
+{
+    toggleZoom(ZoomMode::Response);
+}
+
+void RequestTab::toggleZoom(ZoomMode target)
+{
+    m_zoomMode = (m_zoomMode == target) ? ZoomMode::None : target;
+    m_reqTabs->setVisible(m_zoomMode != ZoomMode::Response);
+    m_responsePane->setVisible(m_zoomMode != ZoomMode::Request);
+
+    {
+        const QSignalBlocker b1(m_reqZoomBtn);
+        const QSignalBlocker b2(m_respZoomBtn);
+        m_reqZoomBtn->setChecked(m_zoomMode == ZoomMode::Request);
+        m_respZoomBtn->setChecked(m_zoomMode == ZoomMode::Response);
+    }
+
+    if (m_zoomMode == ZoomMode::None && isVisible())
+        applySplitSizes();
 }
 
 void RequestTab::setBadge(const QString &text, BadgeKind kind)

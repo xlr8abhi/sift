@@ -3,6 +3,7 @@
 #include "HistoryStore.h"
 #include "BookmarkStore.h"
 
+#include <QElapsedTimer>
 #include <QJsonObject>
 #include <QList>
 #include <QMainWindow>
@@ -100,4 +101,9 @@ private:
     ThemeRow *m_themeRow = nullptr;
     QLabel *m_dataCount = nullptr;
     QLabel *m_bookmarkDataCount = nullptr;
+
+    bool m_ctrlTapClean = false;
+    bool m_altTapClean = false;
+    QElapsedTimer m_ctrlTapTimer;
+    QElapsedTimer m_altTapTimer;
 };

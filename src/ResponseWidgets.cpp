@@ -22,7 +22,7 @@ IconButton::IconButton(Kind kind, QWidget *parent)
 {
     setFocusPolicy(Qt::NoFocus);
     setCursor(Qt::PointingHandCursor);
-    setCheckable(kind == Kind::Wrap);
+    setCheckable(kind == Kind::Wrap || kind == Kind::Zoom);
 }
 
 void IconButton::enterEvent(QEnterEvent *event)
@@ -80,6 +80,15 @@ void IconButton::paintEvent(QPaintEvent *)
         p.drawPath(disk);
         p.drawRect(QRectF(cx - 3.2, cy - 6, 5.2, 4));
         p.drawRect(QRectF(cx - 3.5, cy + 0.5, 7, 5.5));
+    } else if (m_kind == Kind::Zoom) {
+        // Two diagonal corner arrows pointing outward (top-right and bottom-left)
+        p.drawLine(QPointF(cx + 1.5, cy - 1.5), QPointF(cx + 5.5, cy - 5.5));
+        p.drawLine(QPointF(cx + 2.0, cy - 5.5), QPointF(cx + 5.5, cy - 5.5));
+        p.drawLine(QPointF(cx + 5.5, cy - 5.5), QPointF(cx + 5.5, cy - 2.0));
+
+        p.drawLine(QPointF(cx - 1.5, cy + 1.5), QPointF(cx - 5.5, cy + 5.5));
+        p.drawLine(QPointF(cx - 2.0, cy + 5.5), QPointF(cx - 5.5, cy + 5.5));
+        p.drawLine(QPointF(cx - 5.5, cy + 5.5), QPointF(cx - 5.5, cy + 2.0));
     } else {
         p.drawLine(QPointF(cx - 6, cy - 4.5), QPointF(cx + 6, cy - 4.5));
         QPainterPath path;

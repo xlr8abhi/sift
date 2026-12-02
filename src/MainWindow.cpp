@@ -604,6 +604,7 @@ MainWindow::MainWindow(QWidget *parent)
         addTab();
     currentTab()->focusUrl();
     buildMenus();
+    qApp->installEventFilter(this);
     // Restored tabs are hidden and already styled; undo that in the background so the first theme
     // change does not have to (it would take seconds with many tabs).
     QTimer::singleShot(400, this, [] { Style::deferHiddenWidgetsInBackground(); });
@@ -777,6 +778,57 @@ void MainWindow::openThemePicker()
 
 bool MainWindow::eventFilter(QObject *watched, QEvent *event)
 {
+    if (isActiveWindow()) {
+        if (event->type() == QEvent::KeyPress) {
+            auto *ke = static_cast<QKeyEvent *>(event);
+            if (!ke->isAutoRepeat()) {
+                if (ke->key() == Qt::Key_Control && ke->modifiers() == Qt::ControlModifier) {
+                    m_ctrlTapClean = true;
+                    m_altTapClean = false;
+                    m_altTapTimer.invalidate();
+                } else if (ke->key() == Qt::Key_Alt && ke->modifiers() == Qt::AltModifier) {
+                    m_altTapClean = true;
+                    m_ctrlTapClean = false;
+                    m_ctrlTapTimer.invalidate();
+                } else {
+                    m_ctrlTapClean = false;
+                    m_altTapClean = false;
+                    m_ctrlTapTimer.invalidate();
+                    m_altTapTimer.invalidate();
+                }
+            }
+        } else if (event->type() == QEvent::KeyRelease) {
+            auto *ke = static_cast<QKeyEvent *>(event);
+            if (!ke->isAutoRepeat()) {
+                constexpr qint64 kDoubleTapMs = 350;
+                if (ke->key() == Qt::Key_Control && m_ctrlTapClean) {
+                    m_ctrlTapClean = false;
+                    if (m_ctrlTapTimer.isValid() && m_ctrlTapTimer.elapsed() <= kDoubleTapMs) {
+                        m_ctrlTapTimer.invalidate();
+                        if (auto *tab = currentTab())
+                            tab->toggleRequestZoom();
+                    } else {
+                        m_ctrlTapTimer.start();
+                    }
+                } else if (ke->key() == Qt::Key_Alt && m_altTapClean) {
+                    m_altTapClean = false;
+                    if (m_altTapTimer.isValid() && m_altTapTimer.elapsed() <= kDoubleTapMs) {
+                        m_altTapTimer.invalidate();
+                        if (auto *tab = currentTab())
+                            tab->toggleResponseZoom();
+                    } else {
+                        m_altTapTimer.start();
+                    }
+                }
+            }
+        } else if (event->type() == QEvent::MouseButtonPress) {
+            m_ctrlTapClean = false;
+            m_altTapClean = false;
+            m_ctrlTapTimer.invalidate();
+            m_altTapTimer.invalidate();
+        }
+    }
+
     if (watched == m_tabs->tabBar() && event->type() == QEvent::Resize)
         QTimer::singleShot(0, this, &MainWindow::updateTabOverflow);
 
@@ -994,6 +1046,8 @@ void MainWindow::showShortcuts()
         {"Toggle bookmarks", "Ctrl+B"},
         {"Toggle settings", "Ctrl+,"},
         {"Side by side or stacked", "Ctrl+\\"},
+        {"Zoom request pane", "Ctrl+Ctrl"},
+        {"Zoom response pane", "Alt+Alt"},
         {"Open history item (in a new tab if this one is in use)", "Enter or click"},
         {"Open history item in a new tab", "Shift+Enter or Shift+click"},
         {"Theme picker", "Alt+T"},
