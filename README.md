@@ -30,6 +30,17 @@ Most modern API clients (Postman, Insomnia, HTTPie Desktop) are heavy Electron a
 - **Local & Private:** Everything is stored as human-readable plain files on your own disk (`~/.local/share/sift/`). No telemetry, no network calls other than the requests you send.
 - **cURL-First Workflow:** Paste cURL commands directly into the URL bar to auto-populate the request, and copy back out at any time.
 
+| | **sift** | **Postman / HTTPie Desktop** |
+| --- | --- | --- |
+| **Stack** | Native C++20 + Qt 6 Widgets | Electron (Chromium + Node.js) |
+| **Startup** | ~10 ms | Several seconds |
+| **Memory (idle)** | ~35 MB | Hundreds of MB |
+| **Account / Cloud** | None — 100% local files | Sign-in & cloud sync |
+| **Telemetry** | Zero | Built-in |
+| **Large minified payloads** | Viewport-sliced, smooth 1.4M+ char scroll & zoom | Often stutters or lags |
+| **JSON key order** | Preserves exact server key order | May re-sort or alter numbers |
+| **Theming** | System KDE palette + 60+ NvChad (`base46`) themes | Basic Light / Dark |
+
 ---
 
 ## Features
@@ -49,8 +60,10 @@ Most modern API clients (Postman, Insomnia, HTTPie Desktop) are heavy Electron a
   - **Render:** Fast CSS2-compatible HTML/XML preview with background asset fetching.
 - **Save Response to Disk (`Ctrl+S`):** Save raw or formatted JSON/HTML/XML responses straight to disk, remembering your last folder and `Raw` preference with inline overwrite confirmation.
 - **Instant Search:** Full-text `Ctrl+F` search across responses with instant highlight match stepping (`Enter` / `Shift+Enter`).
+- **Pane Zoom:** Double-tap `Ctrl` (`Ctrl+Ctrl`) to maximize the Request pane, double-tap `Alt` (`Alt+Alt`) to maximize the Response pane, or use the corner zoom buttons.
 - **Flexible Layout:** Toggle between stacked and side-by-side request/response panes (`Ctrl+\`).
 - **Word Wrap:** Instant toggle with `Alt+Z`.
+- **Bookmarks & History:** Automatic request history (`Ctrl+H`) and custom-labeled bookmarks (`Ctrl+D` / `Ctrl+B`), all stored locally as plain JSON.
 
 ### 🎨 Themes & Customization
 - **Theme Engine:** Fully compatible with your system KDE palette or 60+ built-in [NvChad (base46)](https://github.com/NvChad/base46) themes.
@@ -77,10 +90,13 @@ sift is designed to be fully driven without touching the mouse. Press <kbd>F1</k
 | <kbd>Ctrl</kbd> + <kbd>S</kbd> | Save response to disk (raw or formatted) |
 | <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>C</kbd> | Copy response body |
 | <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>C</kbd> | Copy JSON path of current line |
+| <kbd>Ctrl</kbd> + <kbd>D</kbd> | Bookmark current tab |
+| <kbd>Ctrl</kbd> + <kbd>Ctrl</kbd> / <kbd>Alt</kbd> + <kbd>Alt</kbd> | Zoom Request / Response pane (toggle) |
 | <kbd>Alt</kbd> + <kbd>Z</kbd> | Toggle line wrapping |
 | <kbd>Ctrl</kbd> + <kbd>\</kbd> | Toggle Side-by-Side / Stacked layout |
 | <kbd>Alt</kbd> + <kbd>T</kbd> | Open Theme Picker |
 | <kbd>Ctrl</kbd> + <kbd>T</kbd> / <kbd>Ctrl</kbd> + <kbd>W</kbd> | New tab / Close tab |
+| <kbd>Shift</kbd> + <kbd>Arrows</kbd> | Select text in Pretty / Raw / Headers |
 | <kbd>Home</kbd> / <kbd>End</kbd> | Go to start / end of line (`Fn+Left` / `Fn+Right`) |
 | <kbd>Ctrl</kbd> + <kbd>Home</kbd> / <kbd>End</kbd> | Jump to top / bottom of document |
 
@@ -132,12 +148,28 @@ To integrate `sift` into your application launcher and system menu:
 mkdir -p ~/.local/bin ~/.local/share/applications ~/.local/share/icons/hicolor/scalable/apps
 cp build/sift ~/.local/bin/
 cp data/sift.svg ~/.local/share/icons/hicolor/scalable/apps/sift.svg
-cp data/sift.desktop ~/.local/share/applications/sift.desktop
+sed "s|Exec=.*|Exec=$HOME/.local/bin/sift|" data/sift.desktop > ~/.local/share/applications/sift.desktop
 
 # Refresh desktop database & icon cache
 update-desktop-database ~/.local/share/applications
 gtk-update-icon-cache -f -t ~/.local/share/icons/hicolor 2>/dev/null || true
 ```
+
+*(Built primarily for Linux/KDE, `sift` also compiles natively on **macOS** (`brew install qt cmake`) and **FreeBSD** (`pkg install cmake qt6-base`).)*
+
+---
+
+## Where Your Data Lives
+
+Everything is stored locally as plain, inspectable files — no database locks or cloud sync:
+
+| Data | Location |
+| --- | --- |
+| Settings (`sift.ini`) | `~/.config/sift/sift.ini` |
+| History (one JSON per request) | `~/.local/share/sift/history/` |
+| Bookmarks | `~/.local/share/sift/bookmarks.json` |
+| Open tabs session | `~/.local/share/sift/session.json` |
+| Custom NvChad (`.lua`) themes | `~/.config/sift/themes/` |
 
 ---
 
@@ -164,6 +196,12 @@ sift/
     ├── SaveResponseDialog.* # Save response to disk dialog
     └── Theme.*             # KDE & base46 theme engine
 ```
+
+---
+
+## Contributing
+
+Contributions, bug reports, and ideas are welcome — see [CONTRIBUTING.md](CONTRIBUTING.md), [ABOUT.md](ABOUT.md), and [DEVELOPING.md](DEVELOPING.md) before opening a PR.
 
 ---
 
