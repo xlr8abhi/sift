@@ -10,6 +10,7 @@
 #include <functional>
 
 class QLabel;
+class PathBar;
 class QLineEdit;
 class QStackedWidget;
 class QTabWidget;
@@ -102,6 +103,7 @@ private:
     QLabel *m_dataCount = nullptr;
     QLabel *m_bookmarkDataCount = nullptr;
     QLabel *m_selectionInfo = nullptr;
+    PathBar *m_pathBar = nullptr;
 
     bool m_ctrlTapClean = false;
     bool m_altTapClean = false;

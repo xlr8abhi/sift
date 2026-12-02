@@ -16,7 +16,6 @@
 
 class FoldingEdit;
 class IconButton;
-class PathBar;
 class HeaderHighlighter;
 class HeadersPane;
 class HtmlHighlighter;
@@ -68,12 +67,17 @@ public:
     void setBookmarked(bool bookmarked);
     bool isBookmarked() const { return m_bookmarked; }
     QString selectionSummary() const;
+    QString statusPath() const;
 
 signals:
     void completed(const QJsonObject &request, int status, const QString &reason, qint64 ms, qint64 size);
     void summaryChanged();
     void bookmarkRequested();
     void selectionInfoChanged(const QString &info);
+    // JSON path of the hovered line (empty when it should not be shown), for the status bar
+    void pathChanged(const QString &path);
+    void pathBusyChanged(bool busy);
+    void pathCopied();
     // The wrap button was clicked; the window applies it to every tab
     void wrapToggled(bool on);
 
@@ -155,7 +159,7 @@ private:
     IconButton *m_copyBtn;
     IconButton *m_saveBtn;
     IconButton *m_respZoomBtn;
-    PathBar *m_pathBar;
+    bool m_pathShown = false;
     QTimer *m_ageTimer;
     QString m_metaSize;
     qint64 m_metaMs = -1;

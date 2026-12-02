@@ -111,7 +111,7 @@ PathBar::PathBar(QWidget *parent)
 
 QSize PathBar::sizeHint() const
 {
-    return QSize(100, QFontMetrics(font()).height() + 12);
+    return QSize(100, QFontMetrics(font()).height() + 2);
 }
 
 void PathBar::setPath(const QString &path)
@@ -150,10 +150,7 @@ void PathBar::paintEvent(QPaintEvent *)
     const QColor text = palette().color(QPalette::Text);
     const QColor dim = palette().color(QPalette::PlaceholderText);
 
-    QColor line = text;
-    line.setAlpha(36);
-    p.fillRect(0, 0, width(), 1, line);
-    if (m_busy)
+    if (m_busy || m_path.isEmpty())
         return;
 
     const QFontMetrics fm(font());
@@ -165,18 +162,13 @@ void PathBar::paintEvent(QPaintEvent *)
     const QString hint = m_copied ? tr("Copied") : QString();
     const int hintWidth = hint.isEmpty() ? 0 : sfm.horizontalAdvance(hint) + 12;
 
-    const QRect area = rect().adjusted(12, 1, -12 - hintWidth, 0);
-    if (m_path.isEmpty()) {
-        p.setPen(dim);
-        p.drawText(area, Qt::AlignVCenter | Qt::AlignLeft, fm.elidedText(tr("Hover a line to see its path"), Qt::ElideRight, area.width()));
-        return;
-    }
+    const QRect area = rect().adjusted(14, 0, -8 - hintWidth, 0);
     p.setPen(text);
     p.drawText(area, Qt::AlignVCenter | Qt::AlignLeft, fm.elidedText(m_path, Qt::ElideMiddle, area.width()));
 
     p.setFont(small);
     p.setPen(m_copied ? palette().color(QPalette::Text) : dim);
-    p.drawText(rect().adjusted(0, 1, -12, 0), Qt::AlignVCenter | Qt::AlignRight, hint);
+    p.drawText(rect().adjusted(0, 0, -8, 0), Qt::AlignVCenter | Qt::AlignRight, hint);
 }
 
 namespace {

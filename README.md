@@ -189,7 +189,7 @@ sift/
     ├── MainWindow.*      # Main application window, panels & settings
     ├── RequestTab.*      # Request editor, networking & response views
     ├── FoldingEdit.*     # Virtualized code viewer with folds & line numbers
-    ├── ResponseWidgets.* # Kinetic smooth scrolling, path bar & buttons
+    ├── ResponseWidgets.* # Kinetic smooth scrolling, status-bar path & buttons
     ├── JsonFormat.*      # Key-order preserving JSON formatter
     ├── HtmlFormat.*      # Background HTML/XML re-indenter
     ├── CurlParser.*        # cURL import parser

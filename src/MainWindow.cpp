@@ -556,8 +556,8 @@ MainWindow::MainWindow(QWidget *parent)
     m_selectionInfo = new QLabel;
     m_selectionInfo->setObjectName("meta");
     statusBar()->addWidget(m_selectionInfo);
-    auto *hint = new QLabel(tr("Ctrl+Enter send  ·  Ctrl+L url  ·  F1 help"));
-    statusBar()->addPermanentWidget(hint);
+    m_pathBar = new PathBar;
+    statusBar()->addWidget(m_pathBar, 1);
     statusBar()->setSizeGripEnabled(false);
 
     connect(m_filter, &QLineEdit::textChanged, this, &MainWindow::applyHistoryFilter);
@@ -602,6 +602,10 @@ MainWindow::MainWindow(QWidget *parent)
     connect(m_tabs, &QTabWidget::currentChanged, this, [this] {
         if (m_selectionInfo)
             m_selectionInfo->setText(currentTab() ? currentTab()->selectionSummary() : QString());
+        if (m_pathBar) {
+            m_pathBar->setBusy(false);
+            m_pathBar->setPath(currentTab() ? currentTab()->statusPath() : QString());
+        }
     });
     connect(&ThemeManager::instance(), &ThemeManager::changed, this, &MainWindow::onThemeChanged);
 
@@ -686,6 +690,18 @@ RequestTab *MainWindow::addTab()
     connect(tab, &RequestTab::selectionInfoChanged, this, [this, tab](const QString &info) {
         if (tab == currentTab() && m_selectionInfo)
             m_selectionInfo->setText(info);
+    });
+    connect(tab, &RequestTab::pathChanged, this, [this, tab](const QString &path) {
+        if (tab == currentTab() && m_pathBar)
+            m_pathBar->setPath(path);
+    });
+    connect(tab, &RequestTab::pathBusyChanged, this, [this, tab](bool busy) {
+        if (tab == currentTab() && m_pathBar)
+            m_pathBar->setBusy(busy);
+    });
+    connect(tab, &RequestTab::pathCopied, this, [this, tab] {
+        if (tab == currentTab() && m_pathBar)
+            m_pathBar->flashCopied();
     });
 
     const int index = m_tabs->addTab(tab, tr("New request"));

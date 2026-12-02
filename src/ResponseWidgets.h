@@ -29,8 +29,8 @@ private:
     Kind m_kind;
 };
 
-// One line under the response showing the JSON path of the line you are on
-// ("[0].address.city"). It is display only: Ctrl+click on a line copies its path.
+// The JSON path of the line you are on ("[0].address.city"), shown in the window's status bar.
+// It is display only: Ctrl+click on a line copies its path.
 class PathBar : public QWidget
 {
     Q_OBJECT
@@ -45,6 +45,7 @@ public:
     // Shows "Copied" at the right end for a moment
     void flashCopied();
     QSize sizeHint() const override;
+    QSize minimumSizeHint() const override { return QSize(0, sizeHint().height()); }
 
 protected:
     void paintEvent(QPaintEvent *event) override;

@@ -44,7 +44,7 @@ All code is in `src/`. About 8,200 lines in total.
 | `JsonHighlighter` | JSON syntax colours |
 | `HtmlHighlighter` | HTML / XML syntax colours |
 | `FoldingEdit` | Read-only code view with line numbers, fold arrows, indent guides, item/key counts, the hover tooltip, and the JSON path of the current line |
-| `ResponseWidgets` | `IconButton` (painted search / wrap / copy buttons of the status bar), `PathBar` (the path line under Pretty) and `KineticScroll` (touchpad momentum, pixel glide) |
+| `ResponseWidgets` | `IconButton` (painted search / wrap / copy buttons of the status bar), `PathBar` (the JSON path shown in the window's status bar) and `KineticScroll` (touchpad momentum, pixel glide) |
 | `HistoryStore` | Saves, loads and removes history entries |
 | `HistoryList` | `HistoryTree` (the History list, hover, remove, and bookmark buttons, minute tick) and `HistoryDelegate` (paints each row) |
 | `BookmarkStore` | Saves, loads, searches, and removes bookmarks (`bookmarks.json`) |
@@ -489,14 +489,15 @@ children are counted. It lives in `FoldingEdit`:
 - **JSON path.** `computeFolds()` also builds `m_nodes` / `m_nodeOf` (one node per element line with
   its parent and a segment such as `[3]`, `.key` or `["odd key"]`) in one pass, so a path is built by
   walking parents, with no scanning on hover. `reportPath()` runs on mouse move, on cursor move and
-  once a scroll has stopped, and calls the callback set by `RequestTab` (updates `PathBar`). After a
+  once a scroll has stopped, and calls the callback set by `RequestTab`, which emits `pathChanged` (`MainWindow` shows it in the status bar). After a
   scroll a resting mouse is over a different line, so `pathUnderMouse()` restarts a 120 ms timer on
   every scroll step: the path is only looked up once the view has stopped, and until then
-  `PathBar::setBusy(true)` leaves the bar blank. A closing `}` reports its container's
+  `PathBar::setBusy(true)` blanks the path. A closing `}` reports its container's
   path. `PathBar` is display only: not clickable (the hovered line would change on the way to it) and
-  with no hint text, so the whole strip is for the path; the right end shows only a short "Copied"
-  after a copy. How to copy is told in the F1 list. It shows only on Pretty with JSON
-  (`updatePathBar()`).
+  with no hint text; it sits in the status bar after the size info and its right end shows only a short
+  "Copied" after a copy. How to copy is told in the F1 list. `RequestTab::updatePathBar()` decides whether
+  the path is shown (only on Pretty with JSON); `MainWindow` shows the current tab's path. The status bar
+  no longer carries the `Ctrl+Enter send / Ctrl+L url / F1 help` hint labels.
 - **Ctrl+click copies a line's path.** `FoldingEdit::mousePressEvent` takes a Ctrl+left-click, finds
   the line from the click position (so nothing can change under the mouse first), reports its path,
   and calls the copy callback (`RequestTab` puts it on the clipboard and flashes "Copied" in the

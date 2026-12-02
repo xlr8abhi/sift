@@ -925,15 +925,15 @@ RequestTab::RequestTab(QWidget *parent)
     m_responseStack->addWidget(new CancelledState);
     responseLayout->addWidget(m_responseStack, 1);
 
-    m_pathBar = new PathBar;
-    m_pathBar->hide();
-    responseLayout->addWidget(m_pathBar);
-    m_pretty->setPathCallback([this](const QString &path) { m_pathBar->setPath(path); });
+    m_pretty->setPathCallback([this](const QString &path) {
+        if (m_pathShown)
+            emit pathChanged(path);
+    });
     m_pretty->setCopyPathCallback([this](const QString &path) {
         QApplication::clipboard()->setText(path);
-        m_pathBar->flashCopied();
+        emit pathCopied();
     });
-    m_pretty->setScrollingCallback([this](bool scrolling) { m_pathBar->setBusy(scrolling); });
+    m_pretty->setScrollingCallback([this](bool scrolling) { emit pathBusyChanged(scrolling); });
 
     m_splitter = new QSplitter(Qt::Vertical);
     m_splitter->addWidget(m_reqTabs);
@@ -1633,8 +1633,17 @@ void RequestTab::loadRequest(const QJsonObject &request)
 
 void RequestTab::updatePathBar()
 {
-    m_pathBar->setVisible(m_responseStack->currentWidget() == m_tabs && m_tabs->currentWidget() == m_pretty
-                          && m_pretty->foldingEnabled());
+    const bool show = m_responseStack->currentWidget() == m_tabs && m_tabs->currentWidget() == m_pretty
+                      && m_pretty->foldingEnabled();
+    if (show == m_pathShown)
+        return;
+    m_pathShown = show;
+    emit pathChanged(statusPath());
+}
+
+QString RequestTab::statusPath() const
+{
+    return m_pathShown ? m_pretty->currentPath() : QString();
 }
 
 void RequestTab::copyResponse()
@@ -1710,7 +1719,7 @@ void RequestTab::copyPath()
     if (path.isEmpty())
         return;
     QApplication::clipboard()->setText(path);
-    m_pathBar->flashCopied();
+    emit pathCopied();
 }
 
 void RequestTab::refreshRequestCounts()
