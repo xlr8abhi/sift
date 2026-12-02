@@ -48,12 +48,12 @@ All code is in `src/`. About 8,200 lines in total.
 | `HistoryStore` | Saves, loads and removes history entries |
 | `HistoryList` | `HistoryTree` (the History list, hover, remove, and bookmark buttons, minute tick) and `HistoryDelegate` (paints each row) |
 | `BookmarkStore` | Saves, loads, searches, and removes bookmarks (`bookmarks.json`) |
-| `BookmarkDialog` | Dialog to add/edit bookmarks with 30-char description limit and live character count |
+| `BookmarkDialog` | Compact frameless rounded `Ctrl+D` dialog to add/edit a bookmark: one row with an accent bookmark tile, a coloured method badge and the URL (`UrlLabel`: host muted, path elided first), a label field with a 30-char limit and the counter inside it (accent colour near the limit), and Remove (edit mode) / Cancel / main action buttons; blurs the main window while open |
 | `BookmarkList` | `BookmarkTree` and `BookmarkDelegate` for sidepanel Bookmarks view |
 | `SaveResponseDialog` | Frameless rounded dialog for `Ctrl+S` to save raw or formatted responses to disk, remembering the last folder and `Raw` toggle (auto-switching `<name>_raw.<ext>` until edited), verifying folder existence, and confirming overwrites inline |
 | `ShortcutsDialog` | Frameless rounded `F1` shortcuts dialog with two-column grouped layout, keycap pills, live filter, and `KineticScroll` |
 | `Theme` | Theme loading (KDE system or NvChad base46), palette building, semantic colours, method colours |
-| `ThemePicker` | The frameless rounded `Alt+T` theme dialog: search, `All / Dark / Light` chips with counts (`IconChip`), a list of `SwatchDelegate` rows ("Aa" tile, accent dots, dark/light glyph, `Active` badge), a `ThemePreview` pane (code sample and palette), key-cap footer with Cancel / Apply theme, `KineticScroll`, debounced live preview, and a blur on the main window's central widget while it is open (see "Themes") |
+| `ThemePicker` | The frameless rounded `Alt+T` theme dialog: search, `All / Dark / Light` chips with counts (`IconChip`), a list of `SwatchDelegate` rows ("Aa" tile, name, dark/light glyph, `Active` badge), a `ThemePreview` pane (code sample and palette), key-cap footer with Cancel / Apply theme, `KineticScroll`, debounced live preview, and a blur on the main window's central widget while it is open (see "Themes") |
 | `Style` | Builds the application-wide Qt stylesheet from the current palette, and defers styling of hidden widgets (`deferHiddenWidgets`, `ShowPolisher`) so theme changes stay fast with many tabs |
 | `AppFont` | App-wide font size and weight, and the shared monospace font |
 | `SettingsWidgets` | Custom-painted Settings controls: `Switch`, `Segmented`, `ThemeRow`, `FontPreview` |
@@ -557,22 +557,23 @@ a pause in typing or arrow keys before applying (`m_previewTimer`). Do not call
 `ThemeManager::apply` from a per-keystroke handler. `accept()` and `reject()` stop the timer
 first so a late preview cannot override the final choice.
 
-Layout: a 860x580 frameless popup. Top row is the search field and an `N of total` count;
-below it the filter chips (`IconChip`, a `QToolButton` that paints its own moon/sun glyph, label
-and dimmed count; counts are taken from `ThemeManager::all()` once, not from the search). The
-body is the list (fixed 400 px) next to `ThemePreview`; the footer holds key-cap labels
-(`QLabel#keycap`) and the Cancel / "Apply theme" buttons. Both buttons use `Qt::NoFocus` so the
-search field keeps the keyboard.
+Layout: a 556x393 frameless popup. Top row is the search field and a `position / total` count
+(`updateCount()`, over the rows currently shown); the search field ends exactly where the list
+ends (`kListWidth` minus the row's 14 px left margin) and the count sits at the far right. The body is the list next to
+`ThemePreview`. The footer holds the `Tab Filter` key-cap hint, the filter chips (`IconChip`, an
+icon-only `QToolButton`: grid = all, moon = dark, sun = light; the theme counts are in the tooltips and
+come from `ThemeManager::all()` once, not from the search) and the Cancel / "Apply theme" buttons. Both
+buttons use `Qt::NoFocus` so the search field keeps the keyboard.
 
 - **Rows.** `SwatchDelegate` paints everything (no item widgets): an "Aa" tile in the theme's own
-  `black` and `white` colours, the name (elided so it never touches the badge or dots), the
-  `Active` badge for the theme that was current when the picker opened (`Qt::UserRole + 1`), six
-  accent dots (`red orange yellow green blue purple`) and a moon or sun for `Theme::dark`. The
-  System theme has no `white` entry, so `themeFg()` picks a readable ink from its base colour.
+  `black` and `white` colours, the name (elided so it never touches the badge or the glyph), the
+  `Active` badge for the theme that was current when the picker opened (`Qt::UserRole + 1`) and a
+  moon or sun for `Theme::dark`. The accent colours are shown in the preview pane, not in the rows.
+  The System theme has no `white` entry, so `themeFg()` picks a readable ink from its base colour.
 - **Preview pane.** `ThemePreview` paints with the highlighted theme's own colours, not the app
   palette, so it is correct even before the 90 ms preview timer fires. The sample is JSON coloured
   like `JsonHighlighter` (`base0D` keys, `base0B` strings, `base09` numbers, `base0E` keywords,
-  each falling back to the base30 colour), then the base colours with hex values and the six accents.
+  each falling back to the base30 colour), then the six accents.
 - **Commit.** Moving the highlight only previews. Enter, double-click or "Apply theme" calls
   `accept()`. The button reads "Applied" and is disabled while the highlighted theme is the one
   that was already active; Enter still works there.

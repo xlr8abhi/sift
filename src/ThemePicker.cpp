@@ -28,10 +28,13 @@
 
 namespace {
 
-enum class Glyph { None, Moon, Sun };
+enum class Glyph { None, Grid, Moon, Sun };
 
 // The picker ignores the app-wide font size and weight (Settings): everything in it is 11 pt, normal weight.
 constexpr qreal kPickerPt = 11.0;
+
+// Width of the theme list; the search field is the same width.
+constexpr int kListWidth = 310;
 
 QFont pickerMono()
 {
@@ -71,6 +74,11 @@ void drawGlyph(QPainter &p, Glyph glyph, qreal cx, qreal cy)
         moon.arcTo(QRectF(cx - 1.8, cy - 5.2, 8.2, 8.2), 255, -145);
         moon.closeSubpath();
         p.drawPath(moon);
+    } else if (glyph == Glyph::Grid) {
+        for (int row = 0; row < 2; ++row) {
+            for (int col = 0; col < 2; ++col)
+                p.drawRoundedRect(QRectF(cx - 4.6 + col * 5.4, cy - 4.6 + row * 5.4, 3.8, 3.8), 1.0, 1.0);
+        }
     } else if (glyph == Glyph::Sun) {
         p.drawEllipse(QPointF(cx, cy), 2.5, 2.5);
         for (int i = 0; i < 8; ++i) {
@@ -81,18 +89,17 @@ void drawGlyph(QPainter &p, Glyph glyph, qreal cx, qreal cy)
     }
 }
 
-// Filter chip: optional moon/sun, a label and a dimmer count ("Dark  60").
+// Filter chip: just an icon (grid = all, moon = dark, sun = light). The label and the theme count
+// are in the tooltip.
 class IconChip : public QToolButton
 {
 public:
-    explicit IconChip(Glyph glyph, const QString &label, int count, QWidget *parent = nullptr)
+    explicit IconChip(Glyph glyph, const QString &accessibleName, QWidget *parent = nullptr)
         : QToolButton(parent)
         , m_glyph(glyph)
-        , m_label(label)
-        , m_count(QString::number(count))
     {
         setObjectName("chip");
-        setText(label + "  " + m_count);
+        setAccessibleName(accessibleName);
         setCheckable(true);
         setFocusPolicy(Qt::NoFocus);
     }
@@ -100,7 +107,7 @@ public:
     QSize sizeHint() const override
     {
         const QSize base = QToolButton::sizeHint();
-        return QSize(base.width() + (m_glyph == Glyph::None ? 4 : 18), base.height());
+        return QSize(36, qMax(base.height(), 26));
     }
 
 protected:
@@ -118,36 +125,14 @@ protected:
                                         : palette().color(QPalette::PlaceholderText);
         p.setPen(QPen(ink, 1.35, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
         p.setBrush(Qt::NoBrush);
-
-        const QFontMetrics fm = fontMetrics();
-        const int textW = fm.horizontalAdvance(m_label);
-        const int countW = fm.horizontalAdvance(m_count);
-        const int countGap = fm.horizontalAdvance(QLatin1Char(' ')) * 2;
-        const int iconW = m_glyph == Glyph::None ? 0 : 12;
-        const int gap = m_glyph == Glyph::None ? 0 : 5;
-        const int total = iconW + gap + textW + countGap + countW;
-        const int startX = (width() - total) / 2;
-
-        if (iconW > 0)
-            drawGlyph(p, m_glyph, startX + iconW / 2.0, height() / 2.0);
-
-        const int textX = startX + iconW + gap;
-        p.setPen(ink);
-        p.drawText(QRect(textX, 0, textW + 2, height()), Qt::AlignVCenter | Qt::AlignLeft, m_label);
-        QColor dim = ink;
-        dim.setAlpha(165);
-        p.setPen(dim);
-        p.drawText(QRect(textX + textW + countGap, 0, countW + 2, height()), Qt::AlignVCenter | Qt::AlignLeft,
-                   m_count);
+        drawGlyph(p, m_glyph, width() / 2.0, height() / 2.0);
     }
 
 private:
     Glyph m_glyph;
-    QString m_label;
-    QString m_count;
 };
 
-// One theme row: "Aa" tile in the theme's own colours, name (+ active badge), six accent dots, dark/light glyph.
+// One theme row: "Aa" tile in the theme's own colours, name (+ active badge), dark/light glyph.
 class SwatchDelegate : public QStyledItemDelegate
 {
 public:
@@ -213,23 +198,9 @@ public:
         painter->setBrush(Qt::NoBrush);
         drawGlyph(*painter, theme.dark ? Glyph::Moon : Glyph::Sun, glyphX, cy);
 
-        // Six accent dots.
-        const int dot = 10;
-        const int dotGap = 5;
-        const int dots = int(accentKeys().size());
-        const int dotsW = dots * dot + (dots - 1) * dotGap;
-        const qreal dotsLeft = glyphX - 14 - dotsW;
-        QColor dotEdge = option.palette.color(QPalette::Text);
-        dotEdge.setAlpha(45);
-        painter->setPen(QPen(dotEdge, 1));
-        for (int k = 0; k < dots; ++k) {
-            painter->setBrush(theme.color(accentKeys().at(k), QColor(Qt::transparent)));
-            painter->drawEllipse(QRectF(dotsLeft + k * (dot + dotGap), cy - dot / 2.0, dot, dot));
-        }
-
-        // Name, elided so it never runs into the badge or the dots; "Active" badge follows it.
+        // Name, elided so it never runs into the badge or the glyph; "Active" badge follows it.
         const int nameLeft = int(tile.right()) + 12;
-        const int nameRight = int(dotsLeft) - 12;
+        const int nameRight = int(glyphX) - 14;
         int badgeW = 0;
         QFont badgeFont = option.font;
         badgeFont.setBold(true);
@@ -277,7 +248,7 @@ public:
     explicit ThemePreview(QWidget *parent = nullptr)
         : QWidget(parent)
     {
-        setMinimumWidth(300);
+        setMinimumWidth(200);
     }
 
     void setTheme(const Theme &theme, bool active)
@@ -307,7 +278,7 @@ protected:
         const QColor fg = themeFg(t);
         const QColor text = palette().color(QPalette::Text);
         const QColor dim = palette().color(QPalette::PlaceholderText);
-        const int margin = 16;
+        const int margin = 14;
         const int w = width() - 2 * margin;
         int y = margin;
 
@@ -333,7 +304,7 @@ protected:
                                  + QStringLiteral(" · ") + status;
         p.drawText(QRect(margin, y, w, subFm.height()), Qt::AlignVCenter | Qt::AlignLeft,
                    subFm.elidedText(modeLine, Qt::ElideRight, w));
-        y += subFm.height() + 12;
+        y += subFm.height() + 10;
 
         // Code sample, coloured like the app's JSON view (base16 slots, falling back to base30).
         const QColor key = t.c16.value("base0D", t.color("blue", fg));
@@ -356,8 +327,8 @@ protected:
         QFont codeFont = pickerMono();
         codeFont.setPointSizeF(9.0);
         const QFontMetrics codeFm(codeFont);
-        const int lineH = codeFm.height() + 4;
-        const int pad = 12;
+        const int lineH = codeFm.height() + 2;
+        const int pad = 10;
         const QRectF card(margin, y, w, lineH * lines.size() + 2 * pad);
         p.setPen(QPen(mixColors(bg, fg, 0.22), 1));
         p.setBrush(bg);
@@ -377,18 +348,14 @@ protected:
             ly += lineH;
         }
         p.restore();
-        y = int(card.bottom()) + 16;
+        y = int(card.bottom()) + 12;
 
-        // Palette: base colours with hex values, then the six accents.
-        QFont hexFont = pickerMono();
-        hexFont.setPointSizeF(8.0);
-        const QFontMetrics hexFm(hexFont);
+        // Palette: the six accents.
         QColor edge = text;
         edge.setAlpha(55);
-        const int labelW = qMax(subFm.horizontalAdvance(QObject::tr("Base")),
-                                subFm.horizontalAdvance(QObject::tr("Accents")));
+        const int labelW = subFm.horizontalAdvance(QObject::tr("Accents"));
         const int nAccents = int(accentKeys().size());
-        const int accentsW = nAccents * 30 + (nAccents - 1) * 6;
+        const int accentsW = nAccents * 22 + (nAccents - 1) * 4;
         // Swatches sit against the right edge; never closer than 12px to the row labels.
         const qreal swatchX = qMax<qreal>(margin + labelW + 12, width() - margin - accentsW);
         const int rowH = 26;
@@ -404,24 +371,11 @@ protected:
             p.drawRoundedRect(r.adjusted(0.5, 0.5, -0.5, -0.5), 7, 7);
         };
 
-        label(y, QObject::tr("Base"));
-        qreal x = swatchX;
-        for (const QColor &c : {bg, fg}) {
-            const QString hex = c.name();
-            swatch(QRectF(x, y, rowH, rowH), c);
-            const int hexW = hexFm.horizontalAdvance(hex);
-            p.setFont(hexFont);
-            p.setPen(text);
-            p.drawText(QRect(int(x) + rowH + 8, y, hexW + 2, rowH), Qt::AlignVCenter | Qt::AlignLeft, hex);
-            x += rowH + 8 + hexW + 18;
-        }
-        y += rowH + 10;
-
         label(y, QObject::tr("Accents"));
-        x = swatchX;
+        qreal x = swatchX;
         for (const QString &k : accentKeys()) {
-            swatch(QRectF(x, y, 30, rowH), t.color(k, QColor(Qt::transparent)));
-            x += 30 + 6;
+            swatch(QRectF(x, y, 22, rowH), t.color(k, QColor(Qt::transparent)));
+            x += 22 + 4;
         }
     }
 
@@ -437,7 +391,7 @@ ThemePicker::ThemePicker(QWidget *parent)
     setModal(true);
     setAttribute(Qt::WA_DeleteOnClose, false);
     setAttribute(Qt::WA_TranslucentBackground);
-    resize(748, 500);
+    resize(556, 393);
 
     // Fixed font for the whole dialog (children inherit it), independent of the app font settings.
     QFont base = font();
@@ -475,27 +429,19 @@ ThemePicker::ThemePicker(QWidget *parent)
 
     m_chips = new QButtonGroup(this);
     m_chips->setExclusive(true);
-    auto *chipRow = new QHBoxLayout;
-    chipRow->setContentsMargins(14, 2, 14, 10);
-    chipRow->setSpacing(6);
-
-    auto *allChip = new IconChip(Glyph::None, tr("All"), total);
-    allChip->setToolTip(tr("All themes"));
+    auto *allChip = new IconChip(Glyph::Grid, tr("All themes"));
+    allChip->setToolTip(tr("All themes (%1)").arg(total));
     allChip->setChecked(true);
 
-    auto *darkChip = new IconChip(Glyph::Moon, tr("Dark"), darkCount);
-    darkChip->setToolTip(tr("Dark themes"));
+    auto *darkChip = new IconChip(Glyph::Moon, tr("Dark themes"));
+    darkChip->setToolTip(tr("Dark themes (%1)").arg(darkCount));
 
-    auto *lightChip = new IconChip(Glyph::Sun, tr("Light"), total - darkCount);
-    lightChip->setToolTip(tr("Light themes"));
+    auto *lightChip = new IconChip(Glyph::Sun, tr("Light themes"));
+    lightChip->setToolTip(tr("Light themes (%1)").arg(total - darkCount));
 
     m_chips->addButton(allChip, 0);
     m_chips->addButton(darkChip, 1);
     m_chips->addButton(lightChip, 2);
-    chipRow->addWidget(allChip);
-    chipRow->addWidget(darkChip);
-    chipRow->addWidget(lightChip);
-    chipRow->addStretch(1);
     connect(m_chips, &QButtonGroup::idClicked, this, [this](int id) {
         m_filter = id;
         refill();
@@ -510,13 +456,16 @@ ThemePicker::ThemePicker(QWidget *parent)
     m_list->setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
     m_list->setStyleSheet("QListWidget { background: transparent; }");
     m_list->viewport()->setAutoFillBackground(false);
-    m_list->setFixedWidth(430);
+    m_list->setFixedWidth(kListWidth);
     new KineticScroll(m_list);
 
     auto *searchRow = new QHBoxLayout;
     searchRow->setContentsMargins(14, 12, 14, 10);
     searchRow->setSpacing(10);
-    searchRow->addWidget(m_search, 1);
+    // The field starts 14 px in (the row's left margin) and ends exactly where the list ends.
+    m_search->setFixedWidth(kListWidth - 14);
+    searchRow->addWidget(m_search);
+    searchRow->addStretch(1);
     searchRow->addWidget(m_count);
 
     auto makeDivider = [](QFrame::Shape shape) {
@@ -556,6 +505,9 @@ ThemePicker::ThemePicker(QWidget *parent)
         footer->addSpacing(10);
     };
     addKey(QStringLiteral("Tab"), tr("Filter"));
+    footer->addWidget(allChip);
+    footer->addWidget(darkChip);
+    footer->addWidget(lightChip);
     footer->addStretch(1);
 
     auto *cancel = new QPushButton(tr("Cancel"));
@@ -580,7 +532,6 @@ ThemePicker::ThemePicker(QWidget *parent)
     layout->setContentsMargins(1, 1, 1, 1);
     layout->setSpacing(0);
     layout->addLayout(searchRow);
-    layout->addLayout(chipRow);
     layout->addWidget(makeDivider(QFrame::HLine));
     layout->addLayout(body, 1);
     layout->addWidget(makeDivider(QFrame::HLine));
