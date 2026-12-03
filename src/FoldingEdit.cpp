@@ -23,9 +23,19 @@ namespace {
 int s_lineSpacing = -1;
 QList<FoldingEdit *> s_instances;
 
-constexpr int kGutterPadLeft = 14;
-constexpr int kFoldColWidth = 16;
-constexpr int kGutterPadRight = 10;
+constexpr int kGutterPadLeft = 8;
+constexpr int kFoldColWidth = 14;
+constexpr int kGutterPadRight = 8;
+
+QFont gutterNumberFont(const QFont &editorFont)
+{
+    QFont f = editorFont;
+    if (f.pointSizeF() > 0)
+        f.setPointSizeF(qMax(1.0, f.pointSizeF() * 0.55));
+    else if (f.pixelSize() > 0)
+        f.setPixelSize(qMax(2, qRound(f.pixelSize() * 0.55)));
+    return f;
+}
 }
 
 class FoldingLayout : public QPlainTextDocumentLayout
@@ -224,19 +234,19 @@ void FoldingEdit::setShowLineNumbers(bool show)
 
 int FoldingEdit::foldColLeft() const
 {
-    const QFontMetrics fm(font());
+    const QFontMetrics numFm(gutterNumberFont(font()));
     const int digits = qMax(2, QString::number(qMax(1, blockCount())).size());
-    return kGutterPadLeft + fm.horizontalAdvance(QLatin1Char('9')) * digits;
+    return kGutterPadLeft + numFm.horizontalAdvance(QLatin1Char('9')) * digits;
 }
 
 int FoldingEdit::gutterWidth() const
 {
     if (!m_showLineNumbers)
         return 0;
-    const QFontMetrics fm(font());
+    const QFontMetrics numFm(gutterNumberFont(font()));
     const int digits = qMax(2, QString::number(qMax(1, blockCount())).size());
-    const int digitsWidth = fm.horizontalAdvance(QLatin1Char('9')) * digits;
-    return kGutterPadLeft + digitsWidth + kFoldColWidth + kGutterPadRight;
+    const int digitsWidth = numFm.horizontalAdvance(QLatin1Char('9')) * digits;
+    return kGutterPadLeft + digitsWidth + (m_enabled ? kFoldColWidth : 0) + kGutterPadRight;
 }
 
 void FoldingEdit::updateGutterWidth()
@@ -469,19 +479,24 @@ void FoldingEdit::revealBlock(int block)
 void FoldingEdit::paintGutter(QPaintEvent *event)
 {
     QPainter painter(m_gutter);
-    painter.setFont(font());
+    const QFont numFont = gutterNumberFont(font());
+    painter.setFont(numFont);
     painter.fillRect(event->rect(), palette().color(QPalette::Window));
 
     const QFontMetrics fm(font());
+    const QFontMetrics numFm(numFont);
     const int digits = qMax(2, QString::number(qMax(1, blockCount())).size());
-    const int digitsWidth = fm.horizontalAdvance(QLatin1Char('9')) * digits;
+    const int digitsWidth = numFm.horizontalAdvance(QLatin1Char('9')) * digits;
 
     const int numberX = kGutterPadLeft;
     const int foldLeft = kGutterPadLeft + digitsWidth;
     const qreal cx = foldLeft + kFoldColWidth / 2.0;
 
     QColor dim = palette().color(QPalette::PlaceholderText);
+    dim.setAlpha(qRound(dim.alpha() * 0.55));
     QColor textCol = palette().color(QPalette::Text);
+    textCol.setAlpha(qRound(textCol.alpha() * 0.85));
+    QColor foldCol = palette().color(QPalette::PlaceholderText);
 
     auto *gutterWidget = static_cast<Gutter *>(m_gutter);
     const int hoveredBlock = gutterWidget ? gutterWidget->hoverBlock() : -1;
@@ -499,7 +514,7 @@ void FoldingEdit::paintGutter(QPaintEvent *event)
             const bool isActive = showActive && (n == activeBlock);
 
             if (isActive) {
-                const qreal rx = kGutterPadLeft - 6;
+                const qreal rx = qMax(0, kGutterPadLeft - 5);
                 const QRectF bandRect(rx, top, m_gutter->width() - rx, height);
                 QPainterPath leftBand;
                 leftBand.moveTo(bandRect.right(), bandRect.top());
@@ -538,13 +553,19 @@ void FoldingEdit::paintGutter(QPaintEvent *event)
                 }
                 path.closeSubpath();
                 painter.setRenderHint(QPainter::Antialiasing, true);
-                painter.fillPath(path, isHovered ? textCol : dim);
+                painter.fillPath(path, isHovered ? textCol : foldCol);
                 painter.setRenderHint(QPainter::Antialiasing, false);
             }
         }
         top += height;
         block = block.next();
     }
+
+    QColor divider = palette().color(QPalette::Mid);
+    divider.setAlpha(75);
+    painter.setPen(divider);
+    painter.drawLine(m_gutter->width() - 1, event->rect().top(),
+                     m_gutter->width() - 1, event->rect().bottom());
 }
 
 // Drawn here rather than by QPlainTextEdit, which can only start at a whole line. Everything is

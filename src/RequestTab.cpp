@@ -1434,13 +1434,18 @@ bool RequestTab::eventFilter(QObject *watched, QEvent *event)
         auto *wheel = static_cast<QWheelEvent *>(event);
         auto *edit = qobject_cast<QWidget *>(watched)->parentWidget();
         if (edit && (wheel->modifiers() & Qt::ControlModifier)) {
-            constexpr qreal kMinPt = 6.0;
+            constexpr qreal kMinPt = 2.0;
             constexpr qreal kMaxPt = 36.0;
             QFont font = edit->font();
             const qreal size = qBound(kMinPt, font.pointSizeF() + wheel->angleDelta().y() / 120.0, kMaxPt);
             if (!qFuzzyCompare(size, font.pointSizeF())) {
                 font.setPointSizeF(size);
-                edit->setFont(font);
+                if (edit == m_pretty || edit == m_raw) {
+                    m_pretty->setFont(font);
+                    m_raw->setFont(font);
+                } else {
+                    edit->setFont(font);
+                }
             }
             return true;
         }
