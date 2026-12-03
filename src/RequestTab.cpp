@@ -898,6 +898,7 @@ RequestTab::RequestTab(QWidget *parent)
 
     m_reqTabs = new RequestTabWidget;
     m_reqTabs->setObjectName("reqTabs");
+    m_reqTabs->setUsesScrollButtons(false);
     // Preview comes first, but a new request starts on Params
     m_previewPane = new RequestPreview;
     m_reqTabs->addTab(m_previewPane, tr("Preview"));
@@ -1174,11 +1175,15 @@ void RequestTab::showResponseView(int index)
 {
     if (!m_tabs->isTabVisible(index))
         return;
+    if (m_zoomMode == ZoomMode::Request)
+        toggleZoom(ZoomMode::Request);
     m_tabs->setCurrentIndex(index);
 }
 
 void RequestTab::showRequestEditor(int index)
 {
+    if (m_zoomMode == ZoomMode::Response)
+        toggleZoom(ZoomMode::Response);
     m_reqTabs->setCurrentIndex(index);
 }
 

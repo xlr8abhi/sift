@@ -2,14 +2,20 @@
 #include "AppFont.h"
 #include "ResponseWidgets.h"
 
+#include <QApplication>
+#include <QEventLoop>
 #include <QFrame>
+#include <QGraphicsBlurEffect>
 #include <QHBoxLayout>
 #include <QKeyEvent>
 #include <QLabel>
 #include <QLineEdit>
+#include <QMainWindow>
+#include <QMouseEvent>
 #include <QPainter>
 #include <QScrollArea>
 #include <QVBoxLayout>
+#include <QWindow>
 
 namespace {
 
@@ -39,9 +45,9 @@ QWidget *makeKeyPill(const QString &text, QWidget *parent)
 } // namespace
 
 ShortcutsDialog::ShortcutsDialog(QWidget *parent)
-    : QDialog(parent, Qt::Popup | Qt::FramelessWindowHint)
+    : QDialog(parent, Qt::Dialog | Qt::FramelessWindowHint)
 {
-    setModal(false);
+    setWindowModality(Qt::NonModal);
     setAttribute(Qt::WA_TranslucentBackground);
     resize(740, 510);
 
@@ -186,6 +192,7 @@ ShortcutsDialog::ShortcutsDialog(QWidget *parent)
 
     connect(m_search, &QLineEdit::textChanged, this, &ShortcutsDialog::applyFilter);
     m_search->setFocus();
+    qApp->installEventFilter(this);
 
     if (parent) {
         QWidget *win = parent->window();
@@ -208,8 +215,31 @@ void ShortcutsDialog::applyFilter(const QString &query)
     }
 }
 
+int ShortcutsDialog::exec()
+{
+    setWindowModality(Qt::NonModal);
+    show();
+    QEventLoop loop;
+    connect(this, &QDialog::finished, &loop, &QEventLoop::quit);
+    loop.exec();
+    return result();
+}
+
 bool ShortcutsDialog::eventFilter(QObject *watched, QEvent *event)
 {
+    if (event->type() == QEvent::MouseButtonPress && isVisible() && !QApplication::activeModalWidget()) {
+        auto *me = static_cast<QMouseEvent *>(event);
+        if (me->button() == Qt::LeftButton) {
+            auto *w = qobject_cast<QWidget *>(watched);
+            auto *win = qobject_cast<QWindow *>(watched);
+            const bool inside = (w && w->window() == this) || (win && win == windowHandle());
+            if (!inside) {
+                reject();
+                return true;
+            }
+        }
+    }
+
     if (watched == m_search && event->type() == QEvent::KeyPress) {
         const int key = static_cast<QKeyEvent *>(event)->key();
         if (key == Qt::Key_F1 || key == Qt::Key_Escape) {
@@ -218,6 +248,30 @@ bool ShortcutsDialog::eventFilter(QObject *watched, QEvent *event)
         }
     }
     return QDialog::eventFilter(watched, event);
+}
+
+void ShortcutsDialog::showEvent(QShowEvent *event)
+{
+    if (!m_blurTarget) {
+        if (auto *mw = qobject_cast<QMainWindow *>(parentWidget() ? parentWidget()->window() : nullptr))
+            m_blurTarget = mw->centralWidget();
+        if (m_blurTarget) {
+            auto *blur = new QGraphicsBlurEffect(m_blurTarget);
+            blur->setBlurRadius(7);
+            blur->setBlurHints(QGraphicsBlurEffect::QualityHint);
+            m_blurTarget->setGraphicsEffect(blur);
+        }
+    }
+    QDialog::showEvent(event);
+}
+
+void ShortcutsDialog::hideEvent(QHideEvent *event)
+{
+    if (m_blurTarget) {
+        m_blurTarget->setGraphicsEffect(nullptr);
+        m_blurTarget = nullptr;
+    }
+    QDialog::hideEvent(event);
 }
 
 void ShortcutsDialog::paintEvent(QPaintEvent *)
