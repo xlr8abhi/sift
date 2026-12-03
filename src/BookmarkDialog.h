@@ -20,6 +20,7 @@ public:
                             bool isExisting = false,
                             QWidget *parent = nullptr);
 
+    int exec() override;
     QString description() const;
     Result actionResult() const { return m_action; }
 

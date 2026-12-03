@@ -5,6 +5,7 @@
 
 #include <QApplication>
 #include <QButtonGroup>
+#include <QEventLoop>
 #include <QFontDatabase>
 #include <QFrame>
 #include <QGraphicsBlurEffect>
@@ -378,10 +379,10 @@ private:
 };
 
 ThemePicker::ThemePicker(QWidget *parent)
-    : QDialog(parent, Qt::Popup | Qt::FramelessWindowHint)
+    : QDialog(parent, Qt::Dialog | Qt::FramelessWindowHint)
     , m_original(ThemeManager::instance().current())
 {
-    setModal(true);
+    setWindowModality(Qt::NonModal);
     setAttribute(Qt::WA_DeleteOnClose, false);
     setAttribute(Qt::WA_TranslucentBackground);
     resize(556, 393);
@@ -453,13 +454,17 @@ ThemePicker::ThemePicker(QWidget *parent)
     new KineticScroll(m_list);
 
     auto *searchRow = new QHBoxLayout;
-    searchRow->setContentsMargins(14, 12, 14, 10);
-    searchRow->setSpacing(10);
-    // The field starts 14 px in (the row's left margin) and ends exactly where the list ends.
+    searchRow->setContentsMargins(14, 10, 14, 10);
+    searchRow->setSpacing(6);
+    // The field starts 14 px in (the row's left margin) and ends where the list ends.
     m_search->setFixedWidth(kListWidth - 14);
-    searchRow->addWidget(m_search);
+    searchRow->addWidget(m_search, 0, Qt::AlignVCenter);
+    searchRow->addSpacing(4);
+    searchRow->addWidget(allChip, 0, Qt::AlignVCenter);
+    searchRow->addWidget(darkChip, 0, Qt::AlignVCenter);
+    searchRow->addWidget(lightChip, 0, Qt::AlignVCenter);
     searchRow->addStretch(1);
-    searchRow->addWidget(m_count);
+    searchRow->addWidget(m_count, 0, Qt::AlignVCenter);
 
     auto makeDivider = [](QFrame::Shape shape) {
         auto *div = new QFrame;
@@ -472,36 +477,10 @@ ThemePicker::ThemePicker(QWidget *parent)
         return div;
     };
 
-    auto *body = new QHBoxLayout;
-    body->setContentsMargins(0, 0, 0, 0);
-    body->setSpacing(0);
-    body->addWidget(m_list);
-    body->addWidget(makeDivider(QFrame::VLine));
-    body->addWidget(m_preview, 1);
-
-    // Footer: key caps on the left, Cancel / Apply on the right.
+    // Footer: Cancel / Apply on the right, sitting only under the preview pane.
     auto *footer = new QHBoxLayout;
     footer->setContentsMargins(14, 10, 14, 10);
     footer->setSpacing(6);
-    auto addKey = [&](const QString &key, const QString &what) {
-        auto *cap = new QLabel(key);
-        cap->setObjectName("keycap");
-        QFont kf = pickerMono();
-        kf.setPointSizeF(9.0);
-        cap->setFont(kf);
-        cap->setStyleSheet(
-            "QLabel#keycap { background: palette(alternate-base); border: 1px solid palette(mid); "
-            "border-radius: 5px; padding: 1px 5px; }");
-        auto *desc = new QLabel(what);
-        desc->setObjectName("meta");
-        footer->addWidget(cap);
-        footer->addWidget(desc);
-        footer->addSpacing(10);
-    };
-    addKey(QStringLiteral("Tab"), tr("Filter"));
-    footer->addWidget(allChip);
-    footer->addWidget(darkChip);
-    footer->addWidget(lightChip);
     footer->addStretch(1);
 
     auto *cancel = new QPushButton(tr("Cancel"));
@@ -522,14 +501,26 @@ ThemePicker::ThemePicker(QWidget *parent)
     footer->addWidget(cancel);
     footer->addWidget(m_apply);
 
+    auto *rightCol = new QVBoxLayout;
+    rightCol->setContentsMargins(0, 0, 0, 0);
+    rightCol->setSpacing(0);
+    rightCol->addWidget(m_preview, 1);
+    rightCol->addWidget(makeDivider(QFrame::HLine));
+    rightCol->addLayout(footer);
+
+    auto *body = new QHBoxLayout;
+    body->setContentsMargins(0, 0, 0, 0);
+    body->setSpacing(0);
+    body->addWidget(m_list);
+    body->addWidget(makeDivider(QFrame::VLine));
+    body->addLayout(rightCol, 1);
+
     auto *layout = new QVBoxLayout(this);
     layout->setContentsMargins(1, 1, 1, 1);
     layout->setSpacing(0);
     layout->addLayout(searchRow);
     layout->addWidget(makeDivider(QFrame::HLine));
     layout->addLayout(body, 1);
-    layout->addWidget(makeDivider(QFrame::HLine));
-    layout->addLayout(footer);
 
     m_previewTimer = new QTimer(this);
     m_previewTimer->setSingleShot(true);
@@ -629,7 +620,7 @@ void ThemePicker::step(int delta)
 
 bool ThemePicker::eventFilter(QObject *watched, QEvent *event)
 {
-    if (event->type() == QEvent::MouseButtonPress && isVisible() && QApplication::activeModalWidget() == this) {
+    if (event->type() == QEvent::MouseButtonPress && isVisible() && !QApplication::activeModalWidget()) {
         auto *me = static_cast<QMouseEvent *>(event);
         if (me->button() == Qt::LeftButton) {
             auto *w = qobject_cast<QWidget *>(watched);
@@ -712,6 +703,18 @@ void ThemePicker::hideEvent(QHideEvent *event)
         ThemeManager::instance().apply(m_original);
     }
     QDialog::hideEvent(event);
+}
+
+int ThemePicker::exec()
+{
+    // Stay non-modal so Wayland doesn't block clicks on MainWindow or close when switching apps;
+    // qApp eventFilter still cancels on left-click outside this dialog inside sift.
+    setWindowModality(Qt::NonModal);
+    show();
+    QEventLoop loop;
+    connect(this, &QDialog::finished, &loop, &QEventLoop::quit);
+    loop.exec();
+    return result();
 }
 
 void ThemePicker::accept()

@@ -20,6 +20,7 @@ class ThemePicker : public QDialog
 public:
     explicit ThemePicker(QWidget *parent);
 
+    int exec() override;
     void accept() override;
     void reject() override;
 

@@ -66,19 +66,12 @@ SaveResponseDialog::SaveResponseDialog(const QString &defaultDir, const QString 
     m_rawDefaultPath = QDir(defaultDir).filePath(rawFileName);
     m_lastFileName = defaultUnformatted ? rawFileName : defaultFileName;
 
-    auto *pathRow = new QHBoxLayout;
-    pathRow->setSpacing(8);
     m_pathEdit = new QLineEdit(this);
     m_pathEdit->setFont(AppFont::mono());
     m_pathEdit->setText(defaultUnformatted ? m_rawDefaultPath : m_formattedDefaultPath);
     m_pathEdit->setPlaceholderText(QDir(QDir::homePath()).filePath(defaultFileName));
     m_pathEdit->installEventFilter(this);
-    auto *browseBtn = new QPushButton(tr("Pick"), this);
-    browseBtn->setAutoDefault(false);
-    connect(browseBtn, &QPushButton::clicked, this, &SaveResponseDialog::browseFile);
-    pathRow->addWidget(m_pathEdit, 1);
-    pathRow->addWidget(browseBtn);
-    mainLayout->addLayout(pathRow);
+    mainLayout->addWidget(m_pathEdit);
 
     m_unformattedCheck = new QCheckBox(tr("Raw"), this);
     m_unformattedCheck->setChecked(defaultUnformatted);
@@ -102,6 +95,11 @@ SaveResponseDialog::SaveResponseDialog(const QString &defaultDir, const QString 
 
     auto *buttonRow = new QHBoxLayout;
     buttonRow->setSpacing(8);
+
+    auto *browseBtn = new QPushButton(tr("Browse"), this);
+    browseBtn->setAutoDefault(false);
+    connect(browseBtn, &QPushButton::clicked, this, &SaveResponseDialog::browseFile);
+    buttonRow->addWidget(browseBtn);
     buttonRow->addStretch(1);
 
     auto *cancelBtn = new QPushButton(tr("Cancel"), this);

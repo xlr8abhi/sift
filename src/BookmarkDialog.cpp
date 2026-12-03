@@ -4,6 +4,7 @@
 
 #include <QApplication>
 #include <QEvent>
+#include <QEventLoop>
 #include <QFontMetrics>
 #include <QFrame>
 #include <QGraphicsBlurEffect>
@@ -146,10 +147,10 @@ QIcon trashIcon(const QColor &color)
 BookmarkDialog::BookmarkDialog(const QString &method, const QString &url,
                                const QString &currentDesc, bool isExisting,
                                QWidget *parent)
-    : QDialog(parent, Qt::Popup | Qt::FramelessWindowHint)
+    : QDialog(parent, Qt::Dialog | Qt::FramelessWindowHint)
 {
     setWindowTitle(isExisting ? tr("Edit Bookmark") : tr("Bookmark Request"));
-    setModal(true);
+    setWindowModality(Qt::NonModal);
     setAttribute(Qt::WA_TranslucentBackground);
     setFixedWidth(480);
 
@@ -193,7 +194,7 @@ BookmarkDialog::BookmarkDialog(const QString &method, const QString &url,
     fieldRow->setSpacing(10);
 
     m_descEdit = new QLineEdit(m_field);
-    m_descEdit->setMaxLength(30);
+    m_descEdit->setMaxLength(50);
     QFont inputFont = font();
     inputFont.setPointSizeF(qMax(11.0, inputFont.pointSizeF() + 2.0));
     m_descEdit->setFont(inputFont);
@@ -210,9 +211,9 @@ BookmarkDialog::BookmarkDialog(const QString &method, const QString &url,
     charCount->setFont(AppFont::mono());
     auto updateCounter = [this, charCount, accent] {
         const int n = m_descEdit->text().size();
-        charCount->setText(QString("%1 / 30").arg(n));
+        charCount->setText(QString("%1 / 50").arg(n));
         // Near the limit the counter takes the accent colour.
-        charCount->setStyleSheet(n >= 26 ? QString("QLabel { color: %1; }").arg(accent.name()) : QString());
+        charCount->setStyleSheet(n >= 46 ? QString("QLabel { color: %1; }").arg(accent.name()) : QString());
     };
     updateCounter();
     connect(m_descEdit, &QLineEdit::textChanged, this, updateCounter);
@@ -273,10 +274,22 @@ BookmarkDialog::BookmarkDialog(const QString &method, const QString &url,
     }
 }
 
+int BookmarkDialog::exec()
+{
+    // Stay non-modal so Wayland doesn't block clicks on MainWindow or close when switching apps;
+    // qApp eventFilter still cancels on left-click outside this dialog inside sift.
+    setWindowModality(Qt::NonModal);
+    show();
+    QEventLoop loop;
+    connect(this, &QDialog::finished, &loop, &QEventLoop::quit);
+    loop.exec();
+    return result();
+}
+
 bool BookmarkDialog::eventFilter(QObject *watched, QEvent *event)
 {
     // Clicking anywhere outside the dialog cancels it.
-    if (event->type() == QEvent::MouseButtonPress && isVisible() && QApplication::activeModalWidget() == this) {
+    if (event->type() == QEvent::MouseButtonPress && isVisible() && !QApplication::activeModalWidget()) {
         auto *me = static_cast<QMouseEvent *>(event);
         if (me->button() == Qt::LeftButton) {
             auto *w = qobject_cast<QWidget *>(watched);
