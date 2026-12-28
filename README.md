@@ -19,6 +19,18 @@
 
 ---
 
+## Screenshots
+
+<p align="center">
+  <img src="data/screenshots/history-search.png" alt="Request history and search inside a JSON response" width="100%">
+</p>
+
+| Tabs | Settings and query params | Theme picker |
+|:---:|:---:|:---:|
+| <img src="data/screenshots/tabs.png" alt="Tab list with a JSON response" width="270"> | <img src="data/screenshots/settings-params.png" alt="Appearance settings beside query parameters" width="270"> | <img src="data/screenshots/theme-picker.png" alt="Searchable theme picker with preview" width="270"> |
+
+---
+
 ## Why sift?
 
 Most modern API clients (Postman, Insomnia, HTTPie Desktop) are heavy Electron applications bundled with full Chromium runtimes and Node.js. They take seconds to launch, consume hundreds of megabytes of RAM, enforce account logins, sync your private data to proprietary clouds, and stutter during layout or scrolling on large responses.
