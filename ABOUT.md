@@ -92,7 +92,7 @@ These are the rules every change is judged against.
 
 | Area | What you get |
 | --- | --- |
-| Requests | GET, POST, PUT, PATCH, DELETE; params, headers and body (JSON, form, raw) |
+| Requests | GET, POST, PUT, PATCH, DELETE; params, headers and body (JSON, form, raw, multipart file uploads with image hover preview) |
 | cURL | Paste a cURL command into the URL bar to import it; copy the request back as cURL |
 | Preview | The exact HTTP request and cURL equivalent, with `C` to copy |
 | Response | Pretty (folding, server key order kept), Raw, Headers, and a Render view for HTML |

@@ -246,6 +246,7 @@ QToolButton#linkButton:hover { color: %ACH%; }
 QToolButton#quietLink { color: %DM%; padding: 2px 0; }
 QToolButton#quietLink:hover { color: %TX%; }
 QScrollArea#settingsScroll { background: transparent; border: none; }
+QWidget#multipartTable, QScrollArea#multipartScroll, QWidget#multipartBody { background: %BASE%; border: none; }
 QWidget#settingsBody { background: transparent; }
 
 QToolButton#newTab { padding: 0 14px; min-height: 34px; border-radius: 0; color: %DM%; font-size: 16px; }
@@ -270,6 +271,7 @@ QLabel#panelTitle { color: %DM%; padding: 12px 12px 8px 12px; }
 QToolButton#panelAction { color: %DM%; background: transparent; border: none; border-radius: 5px;
                           padding: 0; font-size: 16px; }
 QToolButton#panelAction:hover { color: %TX%; background: %P2%; }
+QToolButton#panelAction:checked { color: %AC%; background: %WASH%; }
 QLabel#meta { color: %DM%; }
 QLabel#fieldLabel { color: %TX%; }
 QLabel#sectionLabel { color: %DM%; padding: 6px 12px 8px 12px; border-top: 1px solid %LN%; margin-top: 2px; }

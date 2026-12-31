@@ -22,6 +22,7 @@ class HeadersPane;
 class HtmlHighlighter;
 class JsonHighlighter;
 class KeyValueTable;
+class MultipartTable;
 class QComboBox;
 class QLabel;
 class QLineEdit;
@@ -149,6 +150,7 @@ private:
     bool m_cancelled = false;
     QPlainTextEdit *m_bodyText;
     KeyValueTable *m_form;
+    MultipartTable *m_multipart = nullptr;
     bool m_syncing = false;
 
     QWidget *m_statusBar;

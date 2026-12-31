@@ -18,6 +18,8 @@ add_executable(sift
   src/MainWindow.cpp
   src/KeyValueTable.h
   src/KeyValueTable.cpp
+  src/MultipartTable.h
+  src/MultipartTable.cpp
   src/HistoryStore.h
   src/HistoryStore.cpp
   src/HistoryList.h

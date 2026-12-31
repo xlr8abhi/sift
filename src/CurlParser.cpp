@@ -203,6 +203,7 @@ CurlImport parseCurl(const QString &command)
     QString url;
     QList<QPair<QString, QString>> headers;
     QStringList dataParts;
+    QJsonArray multipartRows;
     bool getMode = false;
     bool head = false;
     QString cookieFile;
@@ -250,8 +251,28 @@ CurlImport parseCurl(const QString &command)
             headers.append({QString("Referer"), arg});
         else if (name == "url")
             url = arg;
-        else if (name == "form" || name == "form-string" || name == "upload-file")
-            unsupported << "multipart / file upload";
+        else if (name == "form" || name == "form-string") {
+            const int eq = arg.indexOf('=');
+            if (eq > 0) {
+                const QString key = arg.left(eq).trimmed();
+                QString val = arg.mid(eq + 1);
+                bool isFile = false;
+                if (name == "form" && val.startsWith('@')) {
+                    isFile = true;
+                    val = val.mid(1);
+                    const int semi = val.indexOf(';');
+                    if (semi >= 0)
+                        val = val.left(semi);
+                }
+                QJsonObject row;
+                row["key"] = key;
+                row["value"] = val;
+                row["isFile"] = isFile;
+                row["enabled"] = true;
+                multipartRows.append(row);
+            }
+        } else if (name == "upload-file")
+            unsupported << "file upload (-T)";
     };
 
     for (int i = 1; i < tokens.size(); ++i) {
@@ -306,7 +327,8 @@ CurlImport parseCurl(const QString &command)
 
     // Method.
     const QString body = dataParts.join('&');
-    const bool hasBody = !body.isEmpty() && !getMode;
+    const bool hasMultipart = !multipartRows.isEmpty() && !getMode;
+    const bool hasBody = (!body.isEmpty() || hasMultipart) && !getMode;
     if (getMode && !body.isEmpty()) {
         QUrl parsed(url, QUrl::TolerantMode);
         QString query = parsed.query(QUrl::FullyEncoded);
@@ -332,7 +354,10 @@ CurlImport parseCurl(const QString &command)
 
     QString bodyType = "none";
     QJsonObject bodyObject;
-    if (hasBody) {
+    if (hasMultipart) {
+        bodyType = "multipart";
+        bodyObject["multipart"] = multipartRows;
+    } else if (hasBody) {
         const QString trimmed = body.trimmed();
         const bool isJsonShape = (trimmed.startsWith('{') && trimmed.endsWith('}'))
                               || (trimmed.startsWith('[') && trimmed.endsWith(']'));
@@ -363,7 +388,9 @@ CurlImport parseCurl(const QString &command)
     for (const auto &pair : headers) {
         if (pair.first.compare("Content-Type", Qt::CaseInsensitive) == 0) {
             const QString v = pair.second.trimmed().toLower();
-            if ((bodyType == "json" && v == "application/json") || (bodyType == "form" && v == "application/x-www-form-urlencoded"))
+            if ((bodyType == "json" && v == "application/json")
+                || (bodyType == "form" && v == "application/x-www-form-urlencoded")
+                || (bodyType == "multipart" && v.startsWith("multipart/form-data") && !v.contains("boundary=")))
                 continue;
             if (!hasBody && (method == "GET" || method == "HEAD"))
                 continue;

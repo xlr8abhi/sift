@@ -37,9 +37,10 @@ All code is in `src/`. About 8,200 lines in total.
 | `MainWindow` | Window, menus and shortcuts, document tabs, History panel, Settings panel (inside a scroll area), session save/restore, the F1 help list |
 | `RequestTab` | One request/response tab: URL bar, request editors, sending, response views and states, search, render view, status line. The largest file, and home of several small helper classes (listed below) |
 | `KeyValueTable` | The Params / Headers / Form table (checkbox, key, value). Single-click editing, no column header (the dashed "Add key / Add value" row at the bottom names the columns). At rest a Key / Value cell is one line cut with "..."; the cell being edited wraps and grows up to 6 lines, then scrolls (the row shrinks back when editing ends); the editor is a `CellEdit` (`QPlainTextEdit`, styled by `#cellEdit` in `Style.cpp`): Enter commits, Tab/Shift+Tab move on, Esc cancels, pasted line breaks become spaces. Hovering a row washes it and shows a trash icon at the end of the Value cell (`RowDelegate::drawTrash`, hit area `KeyValueTable::trashRect`); clicking it deletes the row (`removeRowAt`), as the `Delete` key does for selected rows. The empty "Add" row has none. Row heights come from `RowDelegate::sizeHint` and are refreshed on column resize and edit |
-| `RequestPreview` | The content of the Preview tab (a plain widget, not a popup): raw HTTP and cURL text, `C` to copy |
-| `BuiltRequest.h` | Plain struct for a fully built request (method, URL, headers, body) |
-| `CurlParser` | Parses a pasted cURL command into a request |
+| `MultipartTable` | The `Multipart` (`multipart/form-data`) body editor, synced to `KeyValueTable`'s exact row height and checkbox column width via `matchTable(m_form)` / `syncMetrics()` on show (with matching `%LN%` hairline dividers, hover wash, hover-only `TrashButton`, `1:1` key/value stretch, `QPainter` `Qt::DashLine` trailing "Add key / Add value" row and matching text padding). The single-row Text/File toggle button and the trailing dual `ModeSelector` sit inside the right end of the Key cell so Key and Value cell widths and x-offsets match `Form` exactly; typing promotes the trailing row in-place. File rows show `Browse…` (`QFileDialog`) and an auto-closing hover `ImagePreviewPopup` sized to the scaled thumbnail with filename, resolution, and byte size |
+| `RequestPreview` | The content of the Preview tab (a plain widget, not a popup): raw HTTP (including multipart boundaries, MIME types, and file sizes) and cURL text (`-F 'key=@path'` / `-F 'key=value'` for multipart), `C` to copy |
+| `BuiltRequest.h` | Plain structs for a fully built request (`BuiltRequest`: method, URL, headers, body, `multipart`; `MultipartPart`: key, value/path, `isFile`) |
+| `CurlParser` | Parses a pasted cURL command into a request (including `-F` / `--form` / `--form-string` into multipart rows, stripping optional `;type=` / `;filename=`; `-T` / `--upload-file` stays reported as unsupported) |
 | `JsonFormat` | Order-preserving JSON pretty-printer |
 | `JsonHighlighter` | JSON syntax colours |
 | `HtmlHighlighter` | HTML / XML syntax colours |
@@ -258,7 +259,9 @@ To restyle something:
   `objectName "render"` and its own rule with a white background and black text, and it is
   deliberately left out of the generic rules.
 - **Table cells.** `KeyValueTable` paints its last row with a custom delegate, so the cell
-  stylesheet and the delegate must agree on the row height (34 px).
+  stylesheet and the delegate must agree on the row height (`kMinRow = 34`, though widget styles like
+  Breeze may render taller). `MultipartTable` stays pixel-aligned with `Form` by syncing its live
+  row height and checkbox column width via `matchTable(m_form)` / `syncMetrics()`.
 
 ## Fonts
 
@@ -807,6 +810,6 @@ Before shipping a change, run through this checklist:
 - A theme switch takes about 0.4 s with 60 tabs open (visible widgets are restyled at once, hidden
   tabs when first shown, about 100 ms each). It is quick with a few tabs.
 - Raw, Headers, Pretty, Render and Preview zoom independently.
-- HTTP only; HEAD, multipart upload and cURL file-upload flags are not supported and the
-  cURL importer reports them.
+- HTTP only; HEAD and raw PUT file upload (`-T` / `--upload-file`) are not supported and the
+  cURL importer reports them. `multipart/form-data` uploads (`-F` / `--form` / `--form-string`) are supported via `QHttpMultiPart` and `MultipartTable`.
 - **Query string encoding and header handling.** Query parameters are synced between the URL and the Params table using `QUrl::toPercentEncoding` on both keys and values (`RequestTab::onParamsChanged`). This preserves percent-encoding for reserved characters (such as `%3A`, `%2C`, `%40`, `%7B`, `%7D`) required for nested JSON or URI parameters, preventing URL corruption and WAF injection blocks. cURL imports automatically strip `Content-Type` headers on bodyless `GET` and `HEAD` requests (`CurlParser::parseCurl`), matching HTTP standards and browser behavior. Structured JSON bodies (`{...}` or `[...]`) paired with non-JSON content types (e.g. `application/x-www-form-urlencoded`) are imported in Raw text mode rather than being wrongly mangled into form key-value pairs with trailing `=`.

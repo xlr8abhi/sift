@@ -19,6 +19,7 @@
 #include "JsonFormat.h"
 #include "JsonHighlighter.h"
 #include "KeyValueTable.h"
+#include "MultipartTable.h"
 #include "RequestPreview.h"
 #include "ResponseWidgets.h"
 #include "SaveResponseDialog.h"
@@ -27,6 +28,11 @@
 #include <QClipboard>
 #include <QComboBox>
 #include <QDir>
+#include <QFile>
+#include <QFileInfo>
+#include <QHttpMultiPart>
+#include <QHttpPart>
+#include <QMimeDatabase>
 #include <QMessageBox>
 #include <QSaveFile>
 #include <QSettings>
@@ -181,7 +187,7 @@ QByteArray decompressIfNeeded(const QByteArray &data, const QByteArray &encoding
     return ret == Z_STREAM_END ? out : data;
 }
 
-const QStringList kBodyTypes = {"none", "json", "form", "raw"};
+const QStringList kBodyTypes = {"none", "json", "form", "raw", "multipart"};
 
 QString statusPhrase(int code)
 {
@@ -873,6 +879,8 @@ RequestTab::RequestTab(CookieJar *cookieJar, QWidget *parent)
     m_params = new KeyValueTable;
     m_reqHeaders = new KeyValueTable;
     m_form = new KeyValueTable;
+    m_multipart = new MultipartTable;
+    m_multipart->matchTable(m_form);
 
     m_bodyText = new QPlainTextEdit;
     m_bodyText->setFont(AppFont::mono());
@@ -881,19 +889,23 @@ RequestTab::RequestTab(CookieJar *cookieJar, QWidget *parent)
     noBody->setAlignment(Qt::AlignCenter);
 
     m_bodyStack = new QStackedWidget;
-    m_bodyStack->addWidget(noBody);
-    m_bodyStack->addWidget(m_bodyText);
-    m_bodyStack->addWidget(m_form);
+    m_bodyStack->addWidget(noBody);      // 0: None
+    m_bodyStack->addWidget(m_bodyText);  // 1: JSON / Raw
+    m_bodyStack->addWidget(m_form);      // 2: Form
+    m_bodyStack->addWidget(m_multipart); // 3: Multipart
 
     m_bodyHl = new JsonHighlighter(m_bodyText->document());
     m_bodyType = new DropCombo;
-    m_bodyType->addItems({tr("None"), "JSON", tr("Form"), tr("Raw")});
+    m_bodyType->addItems({tr("None"), "JSON", tr("Form"), tr("Raw"), tr("Multipart")});
     m_bodyType->view()->setItemDelegate(new MethodDelegate(m_bodyType, false));
     m_bodyType->setSizeAdjustPolicy(QComboBox::AdjustToContents); // as wide as its widest item, popup included
 
     auto *bodyPage = new QWidget;
     auto *bodyLayout = new QVBoxLayout(bodyPage);
+    bodyLayout->setContentsMargins(0, 8, 0, 0);
+    bodyLayout->setSpacing(6);
     auto *bodyTypeRow = new QHBoxLayout;
+    bodyTypeRow->setContentsMargins(10, 0, 10, 0);
     bodyTypeRow->addWidget(new QLabel(tr("Type")));
     bodyTypeRow->addWidget(m_bodyType);
     bodyTypeRow->addStretch(1);
@@ -961,11 +973,14 @@ RequestTab::RequestTab(CookieJar *cookieJar, QWidget *parent)
     connect(m_bodyType, &QComboBox::currentIndexChanged, this, [this](int index) {
         m_bodyHl->setActive(index == 1);
         m_bodyHl->rehighlight();
-        m_bodyStack->setCurrentIndex(index == 0 ? 0 : index == 2 ? 2 : 1);
+        m_bodyStack->setCurrentIndex(index == 0 ? 0 : index == 2 ? 2 : index == 4 ? 3 : 1);
+        if (index == 4)
+            m_multipart->syncMetrics();
         refreshRequestCounts();
     });
     connect(m_bodyText, &QPlainTextEdit::textChanged, this, &RequestTab::refreshRequestCounts);
     connect(m_form, &KeyValueTable::changed, this, &RequestTab::refreshRequestCounts);
+    connect(m_multipart, &MultipartTable::changed, this, &RequestTab::refreshRequestCounts);
     connect(m_method, &QComboBox::currentIndexChanged, this, &RequestTab::updateMethodColors);
 
     connect(m_query, &QLineEdit::textChanged, this, [this] {
@@ -1602,10 +1617,21 @@ void RequestTab::stepMatch(int delta)
 
 QJsonObject RequestTab::requestJson() const
 {
+    QJsonArray mpArray;
+    for (const auto &r : m_multipart->rows()) {
+        QJsonObject obj;
+        obj["key"] = r.key;
+        obj["value"] = r.value;
+        obj["isFile"] = r.isFile;
+        obj["enabled"] = r.enabled;
+        mpArray.append(obj);
+    }
+
     QJsonObject body;
     body["type"] = kBodyTypes.value(m_bodyType->currentIndex());
     body["text"] = m_bodyText->toPlainText();
     body["form"] = rowsToJson(m_form->rows());
+    body["multipart"] = mpArray;
 
     QJsonObject request;
     request["method"] = m_method->currentText();
@@ -1619,7 +1645,7 @@ QJsonObject RequestTab::requestJson() const
 bool RequestTab::isBlank() const
 {
     return m_url->text().trimmed().isEmpty() && m_params->rows().isEmpty() && m_reqHeaders->rows().isEmpty()
-        && m_bodyText->toPlainText().isEmpty() && m_form->rows().isEmpty();
+        && m_bodyText->toPlainText().isEmpty() && m_form->rows().isEmpty() && m_multipart->isEmpty();
 }
 
 void RequestTab::loadRequest(const QJsonObject &request)
@@ -1640,6 +1666,17 @@ void RequestTab::loadRequest(const QJsonObject &request)
         bodyText = prettyJson(bodyText);
     m_bodyText->setPlainText(bodyText);
     m_form->setRows(jsonToRows(body.value("form").toArray()));
+    QList<MultipartTable::Row> mpRows;
+    for (const QJsonValue &val : body.value("multipart").toArray()) {
+        if (!val.isObject())
+            continue;
+        const QJsonObject obj = val.toObject();
+        mpRows.append({obj.value("key").toString(),
+                       obj.value("value").toString(),
+                       obj.value("isFile").toBool(false),
+                       obj.value("enabled").toBool(obj.value("on").toBool(true))});
+    }
+    m_multipart->setRows(mpRows);
     m_syncing = false;
 
     refreshRequestCounts();
@@ -1745,6 +1782,7 @@ void RequestTab::refreshRequestCounts()
     // Body has nothing to count, so it only shows a dot when there is something to send
     const int type = m_bodyType->currentIndex();
     const bool hasBody = type == 2 ? m_form->activeCount() > 0
+                         : type == 4 ? m_multipart->activeCount() > 0
                          : type == 0 ? false
                                      : !m_bodyText->toPlainText().trimmed().isEmpty();
     bar->setDot(3, hasBody, tr("Body"));
@@ -1859,6 +1897,9 @@ BuiltRequest RequestTab::buildRequest(bool includeAutoCookies) const
     case 3:
         built.body = m_bodyText->toPlainText().toUtf8();
         break;
+    case 4:
+        built.multipart = m_multipart->parts(true);
+        break;
     default:
         break;
     }
@@ -1901,7 +1942,51 @@ void RequestTab::send()
         // passes raw compressed binary to the response viewer.
         if (pair.first.compare("Accept-Encoding", Qt::CaseInsensitive) == 0)
             continue;
+        // Let QHttpMultiPart generate Content-Type with its real boundary.
+        if (!built.multipart.isEmpty()
+            && pair.first.compare("Content-Type", Qt::CaseInsensitive) == 0
+            && pair.second.toLower().contains("multipart/form-data")
+            && !pair.second.toLower().contains("boundary="))
+            continue;
         request.setRawHeader(pair.first.toUtf8(), pair.second.toUtf8());
+    }
+
+    QHttpMultiPart *multiPart = nullptr;
+    if (!built.multipart.isEmpty()) {
+        multiPart = new QHttpMultiPart(QHttpMultiPart::FormDataType);
+        const QMimeDatabase mimeDb;
+        auto escapeParam = [](QString s) {
+            s.replace(QLatin1Char('\\'), QStringLiteral("\\\\"));
+            s.replace(QLatin1Char('"'), QStringLiteral("\\\""));
+            return s;
+        };
+        for (const MultipartPart &mp : built.multipart) {
+            QHttpPart part;
+            if (mp.isFile) {
+                QString filePath = mp.value;
+                if (filePath.startsWith(QStringLiteral("~/")))
+                    filePath = QDir::homePath() + filePath.mid(1);
+                auto *file = new QFile(filePath, multiPart);
+                if (!file->open(QIODevice::ReadOnly)) {
+                    delete multiPart;
+                    clearMeta();
+                    setBadge(tr("Cannot open file: %1").arg(mp.value), BadgeKind::Err);
+                    return;
+                }
+                const QString fileName = QFileInfo(filePath).fileName();
+                const QString mime = mimeDb.mimeTypeForFile(filePath).name();
+                part.setHeader(QNetworkRequest::ContentDispositionHeader,
+                               QString("form-data; name=\"%1\"; filename=\"%2\"")
+                                   .arg(escapeParam(mp.key), escapeParam(fileName)));
+                part.setHeader(QNetworkRequest::ContentTypeHeader, mime);
+                part.setBodyDevice(file);
+            } else {
+                part.setHeader(QNetworkRequest::ContentDispositionHeader,
+                               QString("form-data; name=\"%1\"").arg(escapeParam(mp.key)));
+                part.setBody(mp.value.toUtf8());
+            }
+            multiPart->append(part);
+        }
     }
 
     m_pendingHops.clear();
@@ -1917,10 +2002,14 @@ void RequestTab::send()
     setSending(true);
 
     QNetworkReply *reply;
-    if (built.method == "GET" && built.body.isEmpty())
+    if (multiPart) {
+        reply = m_nam->sendCustomRequest(request, built.method.toUtf8(), multiPart);
+        multiPart->setParent(reply);
+    } else if (built.method == "GET" && built.body.isEmpty()) {
         reply = m_nam->get(request);
-    else
+    } else {
         reply = m_nam->sendCustomRequest(request, built.method.toUtf8(), built.body);
+    }
     m_reply = reply;
     auto currentUrl = QSharedPointer<QUrl>::create(request.url());
     connect(reply, &QNetworkReply::redirected, this, [this, reply, currentUrl](const QUrl &newUrl) {

@@ -77,6 +77,7 @@ Most modern API clients (Postman, Insomnia, HTTPie Desktop) are heavy Electron a
 - **Word Wrap:** Instant toggle with `Alt+Z`.
 - **Bookmarks & History:** Automatic request history (`Ctrl+H`) and custom-labeled bookmarks (`Ctrl+D` / `Ctrl+Shift+B`), all stored locally as plain JSON.
 - **Persistent Cookies (`Ctrl+K`):** One shared cookie jar stored in `~/.local/share/sift/cookies.json` across all tabs (including session cookies), with collapsible domain groups (merging `.domain` and `domain`), active-site pinning, `All | This site | Session` filter chips, per-site clear, add/edit/delete dialog (with multiline JWT editor), automatic `Cookie:` preview, and Netscape `curl -b <file>` import.
+- **Multipart File Uploads:** `multipart/form-data` body type (`-F` / `--form` / `--form-string` cURL import, HTTP/cURL Preview, persisted in history/bookmarks/sessions) with text and file rows matching `Form`'s exact row height, column widths, and padding; auto-appending dashed row with embedded dual Text/File selector, `Browse…` picker, `~/` path expansion, automatic MIME detection via `QMimeDatabase`, and an auto-closing image hover preview showing thumbnail, resolution, and file size.
 
 ### 🎨 Themes & Customization
 - **Theme Engine:** Fully compatible with your system KDE palette or 60+ built-in [NvChad (base46)](https://github.com/NvChad/base46) themes.
@@ -203,6 +204,8 @@ sift/
     ├── main.cpp          # App entry point & initialization
     ├── MainWindow.*      # Main application window, panels & settings
     ├── RequestTab.*      # Request editor, networking & response views
+    ├── KeyValueTable.*     # Params / Headers / Form key-value table
+    ├── MultipartTable.*    # Multipart/form-data editor with file upload & image preview
     ├── FoldingEdit.*     # Virtualized code viewer with folds & line numbers
     ├── ResponseWidgets.* # Kinetic smooth scrolling, status-bar path & buttons
     ├── JsonFormat.*      # Key-order preserving JSON formatter

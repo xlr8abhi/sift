@@ -11,6 +11,9 @@
 #include "Theme.h"
 
 #include <QClipboard>
+#include <QDir>
+#include <QFileInfo>
+#include <QMimeDatabase>
 #include <QWheelEvent>
 #include <QHBoxLayout>
 #include <QEventLoop>
@@ -104,8 +107,17 @@ QString httpText(const BuiltRequest &request)
     HeaderList headers;
     headers.append({"Host", hostHeader(request.url)});
     headers.append(request.headers);
-    if (!request.body.isEmpty())
+    if (!request.multipart.isEmpty()) {
+        bool hasCt = false;
+        for (const auto &have : headers) {
+            if (have.first.compare("Content-Type", Qt::CaseInsensitive) == 0)
+                hasCt = true;
+        }
+        if (!hasCt)
+            headers.append({QStringLiteral("Content-Type"), QStringLiteral("multipart/form-data; boundary=----sift")});
+    } else if (!request.body.isEmpty()) {
         headers.append({"Content-Length", QString::number(request.body.size())});
+    }
 
     for (const auto &pair : defaultHeaders()) {
         bool present = false;
@@ -121,7 +133,32 @@ QString httpText(const BuiltRequest &request)
     for (const auto &pair : headers)
         text += pair.first + ": " + pair.second + "\n";
     text += "\n";
-    text += QString::fromUtf8(request.body);
+    if (!request.multipart.isEmpty()) {
+        const QMimeDatabase mimeDb;
+        for (const auto &part : request.multipart) {
+            text += "------sift\n";
+            if (part.isFile) {
+                QString path = part.value;
+                if (path.startsWith(QStringLiteral("~/")))
+                    path = QDir::homePath() + path.mid(1);
+                const QFileInfo fi(path);
+                const QString fileName = fi.fileName().isEmpty() ? part.value : fi.fileName();
+                const QString mime = mimeDb.mimeTypeForFile(path, QMimeDatabase::MatchExtension).name();
+                text += QString("Content-Disposition: form-data; name=\"%1\"; filename=\"%2\"\n")
+                            .arg(part.key, fileName);
+                text += QString("Content-Type: %1\n\n").arg(mime);
+                if (fi.exists() && fi.isFile())
+                    text += QString("[file: %1 (%2 bytes)]\n").arg(part.value).arg(fi.size());
+                else
+                    text += QString("[missing file: %1]\n").arg(part.value);
+            } else {
+                text += QString("Content-Disposition: form-data; name=\"%1\"\n\n%2\n").arg(part.key, part.value);
+            }
+        }
+        text += "------sift--\n";
+    } else {
+        text += QString::fromUtf8(request.body);
+    }
     return text;
 }
 
@@ -136,12 +173,18 @@ QString curlText(const BuiltRequest &request)
 {
     QStringList parts;
     parts << "curl " + shellQuote(request.url.toString(QUrl::FullyEncoded));
-    if (request.method != "GET" || !request.body.isEmpty())
+    if (request.method != "GET" || !request.body.isEmpty() || !request.multipart.isEmpty())
         parts << "-X " + request.method;
     for (const auto &pair : request.headers)
         parts << "-H " + shellQuote(pair.first + ": " + pair.second);
-    if (!request.body.isEmpty())
+    if (!request.multipart.isEmpty()) {
+        for (const auto &part : request.multipart) {
+            const QString val = part.isFile ? ("@" + part.value) : part.value;
+            parts << "-F " + shellQuote(part.key + "=" + val);
+        }
+    } else if (!request.body.isEmpty()) {
         parts << "--data-raw " + shellQuote(QString::fromUtf8(request.body));
+    }
     return parts.join(" \\\n  ");
 }
 
