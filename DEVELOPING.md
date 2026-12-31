@@ -50,6 +50,9 @@ All code is in `src/`. About 8,200 lines in total.
 | `BookmarkStore` | Saves, loads, searches, and removes bookmarks (`bookmarks.json`) |
 | `BookmarkDialog` | Compact frameless rounded `Ctrl+D` dialog to add/edit a bookmark: one row with an accent bookmark tile, a coloured method badge and the URL (`UrlLabel`: host muted, path elided first), a label field with a 30-char limit and the counter inside it (accent colour near the limit), and Remove (edit mode) / Cancel / main action buttons; blurs the main window while open |
 | `BookmarkList` | `BookmarkTree` and `BookmarkDelegate` for sidepanel Bookmarks view |
+| `CookieJar` | Shared `QNetworkCookieJar` persisted to `cookies.json` via `QSaveFile` (including session cookies), with `createProxy()` for safe per-tab `QNetworkAccessManager` ownership, `clearSite()`, and Netscape `importNetscapeFile()` for `curl -b <file>` imports |
+| `CookieDialog` | Frameless rounded add/edit/delete cookie dialog with multiline value editor (for JWTs), domain, path, ISO 8601 UTC expiry, `HttpOnly`/`Secure` flags, inline validation, and blurred main-window backdrop |
+| `CookieList` | `CookieTree` and `CookieDelegate` for the sidebar Cookies panel: collapsible site groups (merging `.domain` and `domain`), counts, active-site indicator, hover clear-site `×` on group rows, and hover edit/remove buttons on cookie rows |
 | `SaveResponseDialog` | Frameless rounded dialog for `Ctrl+S` to save raw or formatted responses to disk, remembering the last folder and `Raw` toggle (auto-switching `<name>_raw.<ext>` until edited), verifying folder existence, and confirming overwrites inline |
 | `ShortcutsDialog` | Frameless rounded `F1` shortcuts dialog with two-column grouped layout, keycap pills, live filter, and `KineticScroll` |
 | `Theme` | Theme loading (KDE system or NvChad base46), palette building, semantic colours, method colours |
@@ -58,7 +61,7 @@ All code is in `src/`. About 8,200 lines in total.
 | `AppFont` | App-wide font size and weight, and the shared monospace font |
 | `SettingsWidgets` | Custom-painted Settings controls: `Switch`, `Segmented`, `ThemeRow`, `FontPreview` |
 | `DocTabBar` | The document tab bar (`DocTabBar`, `DocTabWidget`) and the rows of the overflow list (`TabListRow`) |
-| `SideRail` | The left icon rail (History at the top, Settings at the bottom) and its custom-painted buttons |
+| `SideRail` | The left icon rail (History, Bookmarks, Cookies at the top; Settings at the bottom) and its custom-painted buttons |
 
 ### Helper classes inside `RequestTab.cpp`
 
@@ -105,7 +108,8 @@ kbuildsycoca6
 main.cpp
   AppFont::restoreSaved -> ThemeManager::restoreSaved -> Style::install
   MainWindow
-    SideRail  --selects-->  QStackedWidget { History panel | Settings panel }
+    SideRail  --selects-->  QStackedWidget { History | Bookmarks | Cookies | Settings }
+    CookieJar (shared, persisted to cookies.json; attached per tab via createProxy)
     QTabWidget "docTabs"  --one per-->  RequestTab
       RequestTab
         URL bar:  method combo + QLineEdit + Send
@@ -116,7 +120,7 @@ main.cpp
             2 PendingState    request running
             3 CancelledState  request cancelled
         response tabs:  Pretty | Raw | Headers | Render (HTML only)
-        QNetworkAccessManager (one per tab, so one cookie jar per tab)
+        QNetworkAccessManager (one per tab, sharing MainWindow's CookieJar via a proxy jar)
 ```
 
 `MainWindow` listens to each tab's signals (`completed`, `summaryChanged`) to write
@@ -131,6 +135,8 @@ All plain files, all local.
 | --- | --- |
 | Settings (theme, font size/weight, side by side, wrap, menu bar) | `~/.config/sift/sift.ini` |
 | History | `~/.local/share/sift/history/`, one JSON file per request |
+| Bookmarks | `~/.local/share/sift/bookmarks.json` |
+| Cookies | `~/.local/share/sift/cookies.json` |
 | Open tabs | `~/.local/share/sift/session.json` (written on close, restored on start) |
 | NvChad themes | `~/.local/share/nvim/lazy/base46/lua/base46/themes/` and `~/.config/sift/themes/` (own themes override) |
 | Stylesheet icons | `~/.cache/sift/` (small generated PNGs, safe to delete) |
@@ -409,12 +415,20 @@ sections: Appearance, Layout, Data, Help.
   under Layout settings that adjusts the vertical distance and leading between lines in the Pretty and Raw tabs.
   Saved as `line_spacing` in `sift.ini` (default 0px) and propagated live across all open `FoldingEdit`
   instances via `FoldingEdit::setLineSpacing` and a custom `QPlainTextDocumentLayout` subclass (`FoldingLayout`).
-- **Data** shows the history count (set in `rebuildHistory`), bookmarks count (set in `rebuildBookmarks`), and Open folder links (`openHistoryFolder`, `openBookmarkFolder`, also
-  used by the File menu). There is deliberately no Clear button here (too destructive for a
-  settings page); Clear lives only in the File menu ("Clear history…", with a confirm dialog).
+- **Data** shows the history count (set in `rebuildHistory`), bookmarks count (set in `rebuildBookmarks`), cookies count (set in `rebuildCookies`), and Open folder links (`openHistoryFolder`, `openBookmarkFolder`, `openCookieFolder`, also used by the File menu), plus a quiet `Clear all` link for cookies (`clearCookies`, with confirmation). There is deliberately no Clear button for history here (too destructive for a settings page); Clear history lives only in the File menu ("Clear history…", with a confirm dialog).
 - **Reset font to defaults** resets size and weight only. It does not touch the theme or toggles.
 - The custom controls paint with palette and `ThemeManager` colours, so they follow every theme;
   the stepper and link buttons are styled in `Style.cpp` (`#stepper`, `#linkButton`, `#quietLink`).
+
+### Cookies panel
+
+`MainWindow` builds the panel: a title row ("Cookies N", or "Cookies X of Y" when filtered) with a dedicated `#panelAction` `+` button (pre-filling the active tab's host), a filter box, quick-filter chips (`All`, `This site`, `Session`), and `CookieTree`.
+
+- **Normalized site grouping.** Leading dots are stripped *only* for grouping and sorting (so `.github.com` and `github.com` appear under one collapsible `github.com` header). The raw stored domain is preserved in `cookies.json` and shown as `*.github.com` in the cookie row's metadata.
+- **Active-site pinning.** The site matching the active tab's host (exact or parent domain) is pinned to the top with an accent dot; the panel refreshes on tab switch, open, and URL edit (while visible).
+- **Collapse & clear.** `m_collapsedCookieSites` remembers folded site groups across rebuilds. Hovering a group header shows an `×` calling `CookieJar::clearSite()` (clears both `domain` and `.domain`).
+- **Safe sharing & preview.** Each tab's `QNetworkAccessManager` receives a `ProxyCookieJar` from `CookieJar::createProxy(m_nam)`, so destroying a tab never destroys the shared jar. `RequestTab::buildRequest(true)` appends auto-matched cookies for **Preview** only (unless a manual `Cookie` header is set), while `send()` lets `QNetworkAccessManager` attach cookies natively so redirects never leak cookies across domains.
+- **`curl -b <file>` import.** `CurlParser` captures `-b/--cookie <file>` into `CurlImport::cookieFile` (when there is no `=`). On paste, `RequestTab::onUrlEdited` imports Netscape cookie jar entries via `CookieJar::importNetscapeFile()` (handling `#HttpOnly_`, session expiry `0`, and `~/`), or clearly reports if the file is missing while still using saved cookies.
 
 ### History panel
 
@@ -614,7 +628,7 @@ Shortcuts are defined in `MainWindow` (menu actions) and `RequestTab` (tab-local
 Current map: `Ctrl+Enter` send, `Esc` cancel the running request or close search, `Ctrl+L` URL, `Ctrl+H`
 history toggle/filter, `Ctrl+T` / `Ctrl+W` tabs, `Ctrl+Tab` switch tab, `Ctrl+1..4` request
 tabs, `Alt+1..4` response tabs, `Ctrl+F` search, `Ctrl+B` sidebar, `Ctrl+Shift+B` bookmarks, `Ctrl+,` settings, `Ctrl+\` layout, `Ctrl+Ctrl` zoom request, `Alt+Alt` zoom response,
-`Alt+Z` wrap, `Ctrl+S` save response, `Ctrl+Shift+C` copy response, `Ctrl+Alt+C` copy JSON path of the last line pointed at, `Ctrl+click` a line in Pretty copy its path, `Alt+T` themes, `Ctrl+M` menu mode, `F1` help, `Ctrl+Q` quit. In the Preview
+`Alt+Z` wrap, `Ctrl+S` save response, `Ctrl+Shift+C` copy response, `Ctrl+Alt+C` copy JSON path of the last line pointed at, `Ctrl+click` a line in Pretty copy its path, `Ctrl+K` cookies, `Alt+T` themes, `Ctrl+M` menu mode, `F1` help, `Ctrl+Q` quit. In the Preview
 tab, `C` copies the visible view.
 
 ## How to make common changes

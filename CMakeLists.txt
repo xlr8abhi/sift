@@ -28,6 +28,12 @@ add_executable(sift
   src/BookmarkDialog.cpp
   src/BookmarkList.h
   src/BookmarkList.cpp
+  src/CookieJar.h
+  src/CookieJar.cpp
+  src/CookieDialog.h
+  src/CookieDialog.cpp
+  src/CookieList.h
+  src/CookieList.cpp
   src/SaveResponseDialog.h
   src/SaveResponseDialog.cpp
   src/ShortcutsDialog.h

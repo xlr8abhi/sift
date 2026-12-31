@@ -48,7 +48,8 @@ sift is shaped around that loop:
 - **Responses** are pretty-printed, syntax-highlighted, foldable, searchable, and
   also available raw, as headers, and (for HTML) rendered.
 - **History** is kept automatically and is filterable with `Ctrl+H`.
-- **Tabs** are independent (each has its own cookies) and survive a restart.
+- **Cookies** are stored automatically in a shared persistent jar (`cookies.json`), sent across all tabs, and editable via `Ctrl+K`.
+- **Tabs** survive a restart and can be laid out side-by-side or stacked.
 - **Cancel** a slow request with `Esc`.
 
 ## Philosophy
@@ -97,7 +98,8 @@ These are the rules every change is judged against.
 | Response | Pretty (folding, server key order kept), Raw, Headers, and a Render view for HTML |
 | Search | `Ctrl+F` in the response, with match navigation |
 | History | Automatic, one file per request, instant filter |
-| Tabs | Independent cookie jars, restored on restart, side-by-side or stacked layout |
+| Cookies | Shared persistent jar (`cookies.json`), domain-grouped viewer/editor (`Ctrl+K`), `curl -b` file import |
+| Tabs | Restored on restart, side-by-side or stacked layout |
 | Themes | Your KDE theme, or any NvChad (base46) theme, with a live picker: search, per-theme previews, and a blurred backdrop |
 | Settings | App-wide font size and weight |
 | Keyboard | Everything, listed on `F1` |

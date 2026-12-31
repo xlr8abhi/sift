@@ -3,6 +3,8 @@
 #include "HistoryList.h"
 #include "BookmarkDialog.h"
 #include "BookmarkList.h"
+#include "CookieDialog.h"
+#include "CookieList.h"
 #include "SettingsWidgets.h"
 #include "ResponseWidgets.h"
 #include "Style.h"
@@ -121,6 +123,7 @@ MainWindow::MainWindow(QWidget *parent)
     : QMainWindow(parent)
     , m_store(QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) + "/history")
     , m_bookmarkStore(QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) + "/bookmarks.json")
+    , m_cookieJar(QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) + "/cookies.json", this)
 {
     setWindowTitle("sift");
     resize(1000, 700);
@@ -277,6 +280,63 @@ MainWindow::MainWindow(QWidget *parent)
     m_bookmarkTree->setRootIsDecorated(false);
     m_bookmarkTree->setItemDelegate(new BookmarkDelegate(m_bookmarkTree));
     bmLayout->addWidget(m_bookmarkTree, 1);
+
+    m_cookiePanel = new QWidget;
+    auto *ckLayout = new QVBoxLayout(m_cookiePanel);
+    ckLayout->setContentsMargins(0, 0, 0, 0);
+    m_cookieTitle = new QLabel(tr("Cookies"));
+    m_cookieTitle->setObjectName("panelTitle");
+    auto *ckAddBtn = new QToolButton;
+    ckAddBtn->setText(QStringLiteral("+"));
+    ckAddBtn->setObjectName("panelAction");
+    ckAddBtn->setToolTip(tr("Add cookie"));
+    ckAddBtn->setCursor(Qt::PointingHandCursor);
+    ckAddBtn->setFixedSize(26, 26);
+    connect(ckAddBtn, &QToolButton::clicked, this, &MainWindow::addCookie);
+    auto *ckTitleRow = new QHBoxLayout;
+    ckTitleRow->setContentsMargins(0, 0, 8, 0);
+    ckTitleRow->addWidget(m_cookieTitle, 1);
+    ckTitleRow->addWidget(ckAddBtn);
+    ckLayout->addLayout(ckTitleRow);
+
+    m_cookieFilter = new QLineEdit;
+    m_cookieFilter->setObjectName("filter");
+    m_cookieFilter->setPlaceholderText(tr("Filter cookies…"));
+    m_cookieFilter->setClearButtonEnabled(true);
+    m_cookieFilter->installEventFilter(this);
+
+    auto *ckFilterWrap = new QWidget;
+    auto *ckFilterLayout = new QHBoxLayout(ckFilterWrap);
+    ckFilterLayout->setContentsMargins(10, 0, 10, 6);
+    ckFilterLayout->addWidget(m_cookieFilter);
+    ckLayout->addWidget(ckFilterWrap);
+
+    m_cookieChips = new QButtonGroup(this);
+    m_cookieChips->setExclusive(true);
+    auto *ckChipRow = new QHBoxLayout;
+    ckChipRow->setContentsMargins(10, 0, 10, 8);
+    ckChipRow->setSpacing(6);
+    const QStringList ckChipNames = {tr("All"), tr("This site"), tr("Session")};
+    for (int i = 0; i < ckChipNames.size(); ++i) {
+        auto *chip = new QToolButton;
+        chip->setObjectName("chip");
+        chip->setText(ckChipNames.at(i));
+        chip->setCheckable(true);
+        chip->setChecked(i == 0);
+        chip->setFocusPolicy(Qt::NoFocus);
+        m_cookieChips->addButton(chip, i);
+        ckChipRow->addWidget(chip);
+    }
+    ckChipRow->addStretch(1);
+    ckLayout->addLayout(ckChipRow);
+
+    m_cookieTree = new CookieTree;
+    m_cookieTree->setObjectName("cookieTree");
+    m_cookieTree->setHeaderHidden(true);
+    m_cookieTree->setRootIsDecorated(false);
+    m_cookieTree->setItemDelegate(new CookieDelegate(m_cookieTree));
+    m_cookieTree->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    ckLayout->addWidget(m_cookieTree, 1);
 
     // Settings panel: same slot as History, chosen from the rail.
     auto *settingsPage = new QWidget;
@@ -466,6 +526,15 @@ MainWindow::MainWindow(QWidget *parent)
     bmLinks->addStretch(1);
     dataBody->addLayout(bmLinks);
 
+    m_cookieDataCount = new QLabel;
+    m_cookieDataCount->setObjectName("meta");
+    dataBody->addLayout(row(tr("Cookies"), m_cookieDataCount));
+    auto *ckLinks = new QHBoxLayout;
+    ckLinks->addWidget(link(tr("Open folder"), "linkButton", &MainWindow::openCookieFolder));
+    ckLinks->addWidget(link(tr("Clear all"), "quietLink", &MainWindow::clearCookies));
+    ckLinks->addStretch(1);
+    dataBody->addLayout(ckLinks);
+
     // Help
     section(tr("HELP"));
     auto *helpBody = body();
@@ -510,6 +579,7 @@ MainWindow::MainWindow(QWidget *parent)
     m_panels = new QStackedWidget;
     m_panels->addWidget(m_sidebar);
     m_panels->addWidget(m_bookmarkPanel);
+    m_panels->addWidget(m_cookiePanel);
     m_panels->addWidget(settingsScroll);
 
     auto *rail = new SideRail;
@@ -526,10 +596,20 @@ MainWindow::MainWindow(QWidget *parent)
         m_bookmarkFilter->selectAll();
     });
 
+    m_cookiesButton = rail->addButton(SideRail::Icon::Cookies, tr("Cookies"));
+    connect(m_cookiesButton, &QToolButton::clicked, this, [this] {
+        m_sideContainer->show();
+        m_panels->setCurrentIndex(2);
+        m_cookiesButton->setChecked(true);
+        rebuildCookies();
+        m_cookieFilter->setFocus();
+        m_cookieFilter->selectAll();
+    });
+
     m_settingsButton = rail->addBottomButton(SideRail::Icon::Settings, tr("Settings"));
     connect(m_settingsButton, &QToolButton::clicked, this, [this] {
         m_sideContainer->show();
-        m_panels->setCurrentIndex(2);
+        m_panels->setCurrentIndex(3);
     });
 
     m_sideContainer = new QWidget;
@@ -599,6 +679,31 @@ MainWindow::MainWindow(QWidget *parent)
     connect(m_bookmarkTree, &QTreeWidget::itemClicked, this, openBm);
     connect(m_bookmarkTree, &BookmarkTree::enterPressed, this, openBm);
 
+    connect(m_cookieFilter, &QLineEdit::textChanged, this, &MainWindow::applyCookieFilter);
+    connect(m_cookieChips, &QButtonGroup::idToggled, this, [this](int, bool on) {
+        if (on)
+            applyCookieFilter();
+    });
+    connect(m_cookieTree, &CookieTree::removeRequested, this, &MainWindow::removeCookie);
+    connect(m_cookieTree, &CookieTree::editRequested, this, &MainWindow::editCookie);
+    connect(m_cookieTree, &CookieTree::clearSiteRequested, this, &MainWindow::clearCookieSite);
+    connect(m_cookieTree, &CookieTree::siteToggled, this, [this](const QString &site, bool collapsed) {
+        if (collapsed)
+            m_collapsedCookieSites.insert(site);
+        else
+            m_collapsedCookieSites.remove(site);
+    });
+    auto openCk = [this](QTreeWidgetItem *item) {
+        if (!item || item->data(0, CkIsGroup).toBool())
+            return;
+        editCookie(item->data(0, CkName).toString(),
+                   item->data(0, CkDomain).toString(),
+                   item->data(0, CkPath).toString());
+    };
+    connect(m_cookieTree, &QTreeWidget::itemClicked, this, openCk);
+    connect(m_cookieTree, &CookieTree::enterPressed, this, openCk);
+    connect(&m_cookieJar, &CookieJar::changed, this, &MainWindow::rebuildCookies);
+
     connect(m_tabs, &QTabWidget::currentChanged, this, [this] {
         if (m_selectionInfo)
             m_selectionInfo->setText(currentTab() ? currentTab()->selectionSummary() : QString());
@@ -606,12 +711,16 @@ MainWindow::MainWindow(QWidget *parent)
             m_pathBar->setBusy(false);
             m_pathBar->setPath(currentTab() ? currentTab()->statusPath() : QString());
         }
+        if (m_cookieTree)
+            rebuildCookies();
     });
     connect(&ThemeManager::instance(), &ThemeManager::changed, this, &MainWindow::onThemeChanged);
 
     m_entries = m_store.loadAll();
+    m_cookieJar.load();
     rebuildHistory();
     rebuildBookmarks();
+    rebuildCookies();
 
     if (!restoreSession())
         addTab();
@@ -676,7 +785,7 @@ RequestTab *MainWindow::currentTab() const
 
 RequestTab *MainWindow::addTab()
 {
-    auto *tab = new RequestTab;
+    auto *tab = new RequestTab(&m_cookieJar);
     tab->setWrap(m_wrap);
     tab->setSideBySide(m_sideBySide);
     connect(tab, &RequestTab::wrapToggled, this, [this](bool on) { m_wrapSwitch->setChecked(on); });
@@ -685,7 +794,11 @@ RequestTab *MainWindow::addTab()
             [this](const QJsonObject &request, int status, const QString &reason, qint64 ms, qint64 size) {
                 recordHistory(request, status, reason, ms, size);
             });
-    connect(tab, &RequestTab::summaryChanged, this, [this, tab] { updateTabTitle(tab); });
+    connect(tab, &RequestTab::summaryChanged, this, [this, tab] {
+        updateTabTitle(tab);
+        if (tab == currentTab() && m_sideContainer->isVisible() && m_panels->currentIndex() == 2)
+            rebuildCookies();
+    });
     connect(tab, &RequestTab::bookmarkRequested, this, [this, tab] { bookmarkTab(m_tabs->indexOf(tab)); });
     connect(tab, &RequestTab::selectionInfoChanged, this, [this, tab](const QString &info) {
         if (tab == currentTab() && m_selectionInfo)
@@ -940,7 +1053,9 @@ void MainWindow::buildMenus()
     file->addSeparator();
     add(file, tr("Open history folder"), {}, &MainWindow::openHistoryFolder);
     add(file, tr("Open bookmark folder"), {}, &MainWindow::openBookmarkFolder);
+    add(file, tr("Open cookies folder"), {}, &MainWindow::openCookieFolder);
     add(file, tr("Clear history…"), {}, &MainWindow::clearHistory);
+    add(file, tr("Clear cookies…"), {}, &MainWindow::clearCookies);
     file->addSeparator();
     add(file, tr("&Quit"), stdKey(QKeySequence::Quit), [] { QApplication::quit(); });
 
@@ -952,6 +1067,7 @@ void MainWindow::buildMenus()
     add(view, tr("Toggle sidebar"), seq("Ctrl+B"), &MainWindow::toggleSidebar);
     add(view, tr("Toggle history"), seq("Ctrl+H"), &MainWindow::toggleHistory);
     add(view, tr("Toggle bookmarks"), seq("Ctrl+Shift+B"), &MainWindow::toggleBookmarks);
+    add(view, tr("Toggle cookies"), seq("Ctrl+K"), &MainWindow::toggleCookies);
     add(view, tr("Settings"), seq("Ctrl+,"), &MainWindow::toggleSettings);
 
     QAction *sideBySide = view->addAction(tr("Side by side"));
@@ -1032,6 +1148,29 @@ void MainWindow::openBookmarkFolder()
     const QString dir = QFileInfo(m_bookmarkStore.path()).absolutePath();
     QDir().mkpath(dir);
     QDesktopServices::openUrl(QUrl::fromLocalFile(dir));
+}
+
+void MainWindow::openCookieFolder()
+{
+    const QString dir = QFileInfo(m_cookieJar.path()).absolutePath();
+    QDir().mkpath(dir);
+    QDesktopServices::openUrl(QUrl::fromLocalFile(dir));
+}
+
+void MainWindow::clearCookies()
+{
+    const int count = m_cookieJar.count();
+    if (count == 0) {
+        QMessageBox::information(this, tr("Clear cookies"), tr("There are no saved cookies."));
+        return;
+    }
+    const auto answer = QMessageBox::question(
+        this, tr("Clear cookies"),
+        tr("Delete %n saved cookie(s) from\n%1\n\nThis cannot be undone.", nullptr, count).arg(m_cookieJar.path()),
+        QMessageBox::Yes | QMessageBox::Cancel, QMessageBox::Cancel);
+    if (answer != QMessageBox::Yes)
+        return;
+    m_cookieJar.clearAll();
 }
 
 void MainWindow::clearHistory()
@@ -1207,7 +1346,7 @@ void MainWindow::toggleBookmarks()
     m_bookmarkFilter->selectAll();
 }
 
-void MainWindow::toggleSettings()
+void MainWindow::toggleCookies()
 {
     if (m_sideContainer->isVisible() && m_panels->currentIndex() == 2) {
         m_sideContainer->hide();
@@ -1215,6 +1354,21 @@ void MainWindow::toggleSettings()
     }
     m_sideContainer->show();
     m_panels->setCurrentIndex(2);
+    if (m_cookiesButton)
+        m_cookiesButton->setChecked(true);
+    rebuildCookies();
+    m_cookieFilter->setFocus();
+    m_cookieFilter->selectAll();
+}
+
+void MainWindow::toggleSettings()
+{
+    if (m_sideContainer->isVisible() && m_panels->currentIndex() == 3) {
+        m_sideContainer->hide();
+        return;
+    }
+    m_sideContainer->show();
+    m_panels->setCurrentIndex(3);
     if (m_settingsButton)
         m_settingsButton->setChecked(true);
 }
@@ -1390,5 +1544,215 @@ void MainWindow::updateAllTabBookmarks()
     for (int i = 0; i < m_tabs->count(); ++i) {
         if (auto *tab = qobject_cast<RequestTab *>(m_tabs->widget(i)))
             updateTabTitle(tab);
+    }
+}
+
+void MainWindow::addCookie()
+{
+    QString defaultDomain;
+    if (auto *tab = currentTab()) {
+        const QUrl url = QUrl::fromUserInput(tab->url().trimmed());
+        if (url.isValid() && !url.host().isEmpty())
+            defaultDomain = url.host().toLower();
+    }
+
+    CookieDialog dlg(QNetworkCookie(), false, defaultDomain, this);
+    if (dlg.exec() == QDialog::Accepted && dlg.actionResult() == CookieDialog::Result::Saved)
+        m_cookieJar.upsertCookie(dlg.cookie());
+}
+
+void MainWindow::editCookie(const QString &name, const QString &domain, const QString &path)
+{
+    const auto all = m_cookieJar.allCookiesList();
+    QNetworkCookie found;
+    bool ok = false;
+    for (const QNetworkCookie &c : all) {
+        const QString cPath = c.path().isEmpty() ? QStringLiteral("/") : c.path();
+        if (QString::fromUtf8(c.name()) == name
+            && c.domain().toLower() == domain.toLower()
+            && cPath == path) {
+            found = c;
+            ok = true;
+            break;
+        }
+    }
+    if (!ok)
+        return;
+
+    CookieDialog dlg(found, true, QString(), this);
+    if (dlg.exec() != QDialog::Accepted)
+        return;
+    if (dlg.actionResult() == CookieDialog::Result::Removed)
+        m_cookieJar.removeCookie(name, domain, path);
+    else if (dlg.actionResult() == CookieDialog::Result::Saved)
+        m_cookieJar.upsertCookie(dlg.cookie(), name, domain, path);
+}
+
+void MainWindow::removeCookie(const QString &name, const QString &domain, const QString &path)
+{
+    m_cookieJar.removeCookie(name, domain, path);
+}
+
+void MainWindow::clearCookieSite(const QString &site)
+{
+    m_cookieJar.clearSite(site);
+}
+
+QString MainWindow::currentTabSite() const
+{
+    if (auto *tab = currentTab()) {
+        const QUrl url = QUrl::fromUserInput(tab->url().trimmed());
+        if (url.isValid() && !url.host().isEmpty())
+            return url.host().toLower();
+    }
+    return QString();
+}
+
+static QString normalizeCookieSite(QString domain)
+{
+    domain = domain.trimmed().toLower();
+    while (domain.startsWith('.'))
+        domain.remove(0, 1);
+    return domain;
+}
+
+static bool siteMatchesHost(const QString &site, const QString &host)
+{
+    if (site.isEmpty() || host.isEmpty())
+        return false;
+    return host == site || host.endsWith('.' + site);
+}
+
+void MainWindow::rebuildCookies()
+{
+    if (!m_cookieTree)
+        return;
+
+    m_cookieTree->clear();
+    const QList<QNetworkCookie> all = m_cookieJar.allCookiesList();
+    if (m_cookieDataCount)
+        m_cookieDataCount->setText(all.size() == 1 ? tr("1 cookie") : tr("%1 cookies").arg(all.size()));
+
+    const QString activeHost = currentTabSite();
+
+    // Group by normalized site (leading '.' stripped for display, raw domain preserved for storage).
+    QMap<QString, QList<QNetworkCookie>> grouped;
+    for (const QNetworkCookie &c : all)
+        grouped[normalizeCookieSite(c.domain())].append(c);
+
+    QStringList sites = grouped.keys();
+    std::sort(sites.begin(), sites.end(), [&activeHost](const QString &a, const QString &b) {
+        const bool aMatch = siteMatchesHost(a, activeHost);
+        const bool bMatch = siteMatchesHost(b, activeHost);
+        if (aMatch != bMatch)
+            return aMatch;
+        return a.compare(b, Qt::CaseInsensitive) < 0;
+    });
+
+    for (const QString &site : sites) {
+        QList<QNetworkCookie> &cookies = grouped[site];
+        std::sort(cookies.begin(), cookies.end(), [](const QNetworkCookie &a, const QNetworkCookie &b) {
+            const int nameCmp = QString::fromUtf8(a.name()).compare(QString::fromUtf8(b.name()), Qt::CaseInsensitive);
+            if (nameCmp != 0)
+                return nameCmp < 0;
+            return a.path() < b.path();
+        });
+
+        const bool isActive = siteMatchesHost(site, activeHost);
+        auto *groupItem = new QTreeWidgetItem(m_cookieTree);
+        groupItem->setFlags(Qt::ItemIsEnabled);
+        groupItem->setData(0, CkIsGroup, true);
+        groupItem->setData(0, CkSite, site);
+        groupItem->setData(0, CkActiveSite, isActive);
+        groupItem->setData(0, CkGroupCount, cookies.size());
+        groupItem->setToolTip(0, isActive ? tr("%1 (active tab)").arg(site) : site);
+
+        for (const QNetworkCookie &c : cookies) {
+            const QString name = QString::fromUtf8(c.name());
+            const QString value = QString::fromUtf8(c.value());
+            const QString rawDomain = c.domain().toLower();
+            const QString path = c.path().isEmpty() ? QStringLiteral("/") : c.path();
+            const bool isSession = !c.expirationDate().isValid();
+
+            QStringList metaParts;
+            metaParts << path;
+            if (rawDomain.startsWith('.'))
+                metaParts << QStringLiteral("*") + rawDomain;
+            if (c.isHttpOnly())
+                metaParts << tr("HttpOnly");
+            if (c.isSecure())
+                metaParts << tr("Secure");
+            if (!isSession)
+                metaParts << tr("exp %1").arg(c.expirationDate().toLocalTime().toString("d MMM yy"));
+            else
+                metaParts << tr("session");
+
+            auto *item = new QTreeWidgetItem(groupItem);
+            item->setData(0, CkIsGroup, false);
+            item->setData(0, CkName, name);
+            item->setData(0, CkValue, value);
+            item->setData(0, CkDomain, rawDomain);
+            item->setData(0, CkPath, path);
+            item->setData(0, CkSite, site);
+            item->setData(0, CkActiveSite, isActive);
+            item->setData(0, CkIsSession, isSession);
+            item->setData(0, CkMeta, metaParts.join(QStringLiteral(" \u00b7 ")));
+            item->setData(0, CkHay, (site + ' ' + rawDomain + ' ' + name + ' ' + value + ' ' + path).toLower());
+            item->setToolTip(0, QString("%1=%2\n%3%4%5")
+                                    .arg(name, value, rawDomain, path,
+                                         !isSession
+                                             ? "\nExpires: " + c.expirationDate().toUTC().toString(Qt::ISODate)
+                                             : QStringLiteral("\nSession cookie")));
+        }
+
+        groupItem->setExpanded(!m_collapsedCookieSites.contains(site));
+    }
+
+    applyCookieFilter();
+}
+
+void MainWindow::applyCookieFilter()
+{
+    if (!m_cookieTree)
+        return;
+
+    const QString needle = m_cookieFilter ? m_cookieFilter->text().trimmed().toLower() : QString();
+    const int chip = m_cookieChips ? m_cookieChips->checkedId() : 0; // 0=All, 1=This site, 2=Session
+    int shown = 0;
+    int total = 0;
+
+    for (int g = 0; g < m_cookieTree->topLevelItemCount(); ++g) {
+        QTreeWidgetItem *group = m_cookieTree->topLevelItem(g);
+        const bool isActiveSite = group->data(0, CkActiveSite).toBool();
+        int groupShown = 0;
+
+        for (int i = 0; i < group->childCount(); ++i) {
+            QTreeWidgetItem *child = group->child(i);
+            ++total;
+            bool visible = true;
+            if (chip == 1 && !isActiveSite)
+                visible = false;
+            else if (chip == 2 && !child->data(0, CkIsSession).toBool())
+                visible = false;
+            if (visible && !needle.isEmpty() && !child->data(0, CkHay).toString().contains(needle))
+                visible = false;
+
+            child->setHidden(!visible);
+            if (visible) {
+                ++groupShown;
+                ++shown;
+            }
+        }
+
+        group->setData(0, CkGroupCount, groupShown);
+        group->setHidden(groupShown == 0);
+        if (groupShown > 0 && (!needle.isEmpty() || chip != 0))
+            group->setExpanded(true);
+    }
+
+    m_cookieTree->doItemsLayout();
+    if (m_cookieTitle) {
+        m_cookieTitle->setText(shown == total ? tr("Cookies  %1").arg(total)
+                                              : tr("Cookies  %1 of %2").arg(shown).arg(total));
     }
 }

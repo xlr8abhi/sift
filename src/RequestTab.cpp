@@ -1,5 +1,6 @@
 #include "AppFont.h"
 #include "RequestTab.h"
+#include "CookieJar.h"
 
 #include "CurlParser.h"
 #include "FoldingEdit.h"
@@ -715,10 +716,13 @@ QList<KeyValueTable::Row> jsonToRows(const QJsonArray &array)
 
 }
 
-RequestTab::RequestTab(QWidget *parent)
+RequestTab::RequestTab(CookieJar *cookieJar, QWidget *parent)
     : QWidget(parent)
+    , m_cookieJar(cookieJar)
     , m_nam(new QNetworkAccessManager(this))
 {
+    if (m_cookieJar)
+        m_nam->setCookieJar(m_cookieJar->createProxy(m_nam));
     m_nam->setRedirectPolicy(QNetworkRequest::NoLessSafeRedirectPolicy);
     m_nam->setTransferTimeout(30000);
 
@@ -1755,6 +1759,29 @@ void RequestTab::onUrlEdited(const QString &text)
         const CurlImport imported = parseCurl(text);
         if (imported.ok) {
             loadRequest(imported.request);
+            if (!imported.cookieFile.isEmpty()) {
+                int count = 0;
+                const bool loaded = m_cookieJar && m_cookieJar->importNetscapeFile(imported.cookieFile, &count);
+                if (loaded) {
+                    if (!imported.note.isEmpty())
+                        setBadge(tr("cURL import skipped: %1").arg(imported.note), BadgeKind::Warn);
+                    else if (count > 0)
+                        setBadge(tr("Imported %n cookie(s) from %1", nullptr, count).arg(imported.cookieFile), BadgeKind::Ok);
+                    else
+                        setBadge(tr("No active cookies in %1").arg(imported.cookieFile), BadgeKind::Warn);
+                } else {
+                    const QUrl targetUrl = QUrl::fromUserInput(m_url->text().trimmed());
+                    const bool hasSaved = m_cookieJar && targetUrl.isValid() && !m_cookieJar->cookiesForUrl(targetUrl).isEmpty();
+                    QString msg = hasSaved
+                                      ? tr("Using saved cookies (file not found: %1)").arg(imported.cookieFile)
+                                      : tr("Cookie file not found: %1").arg(imported.cookieFile);
+                    if (!imported.note.isEmpty())
+                        msg += QStringLiteral("  \u00b7  ") + tr("skipped: %1").arg(imported.note);
+                    setBadge(msg, BadgeKind::Warn);
+                }
+                refreshPreview(false);
+                return;
+            }
             if (!imported.note.isEmpty())
                 setBadge(tr("cURL import skipped: %1").arg(imported.note), BadgeKind::Warn);
             return;
@@ -1788,17 +1815,31 @@ void RequestTab::onParamsChanged()
     m_syncing = false;
 }
 
-BuiltRequest RequestTab::buildRequest() const
+BuiltRequest RequestTab::buildRequest(bool includeAutoCookies) const
 {
     BuiltRequest built;
     built.method = m_method->currentText();
     built.url = QUrl::fromUserInput(m_url->text().trimmed());
 
     bool userContentType = false;
+    bool userCookie = false;
     for (const auto &pair : m_reqHeaders->items()) {
         built.headers.append({pair.first, pair.second});
         if (pair.first.compare("Content-Type", Qt::CaseInsensitive) == 0)
             userContentType = true;
+        else if (pair.first.compare("Cookie", Qt::CaseInsensitive) == 0)
+            userCookie = true;
+    }
+
+    if (includeAutoCookies && !userCookie && m_cookieJar && built.url.isValid()) {
+        const QList<QNetworkCookie> cookies = m_cookieJar->cookiesForUrl(built.url);
+        if (!cookies.isEmpty()) {
+            QByteArrayList parts;
+            parts.reserve(cookies.size());
+            for (const QNetworkCookie &c : cookies)
+                parts.append(c.toRawForm(QNetworkCookie::NameAndValueOnly));
+            built.headers.append({QStringLiteral("Cookie"), QString::fromUtf8(parts.join("; "))});
+        }
     }
 
     QString autoContentType;
@@ -1833,7 +1874,7 @@ void RequestTab::refreshPreview(bool focus)
     if (m_url->text().trimmed().isEmpty())
         m_previewPane->clear();
     else
-        m_previewPane->setRequest(buildRequest());
+        m_previewPane->setRequest(buildRequest(true));
     if (focus)
         m_previewPane->focusView();
 }

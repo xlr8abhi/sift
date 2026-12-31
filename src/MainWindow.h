@@ -2,11 +2,13 @@
 
 #include "HistoryStore.h"
 #include "BookmarkStore.h"
+#include "CookieJar.h"
 
 #include <QElapsedTimer>
 #include <QJsonObject>
 #include <QList>
 #include <QMainWindow>
+#include <QSet>
 #include <functional>
 
 class QLabel;
@@ -17,6 +19,7 @@ class QTabWidget;
 class QToolButton;
 class HistoryTree;
 class BookmarkTree;
+class CookieTree;
 class Switch;
 class ThemeRow;
 class QButtonGroup;
@@ -50,7 +53,9 @@ private:
     void buildMenus();
     void openHistoryFolder();
     void openBookmarkFolder();
+    void openCookieFolder();
     void clearHistory();
+    void clearCookies();
     void showShortcuts();
     void openThemePicker();
     void onThemeChanged();
@@ -63,6 +68,7 @@ private:
     void toggleSidebar();
     void toggleHistory();
     void toggleBookmarks();
+    void toggleCookies();
     void toggleSettings();
     void focusFilter();
 
@@ -75,6 +81,14 @@ private:
     void applyBookmarkFilter();
     void updateAllTabBookmarks();
 
+    void addCookie();
+    void editCookie(const QString &name, const QString &domain, const QString &path);
+    void removeCookie(const QString &name, const QString &domain, const QString &path);
+    void clearCookieSite(const QString &site);
+    QString currentTabSite() const;
+    void rebuildCookies();
+    void applyCookieFilter();
+
     QTabWidget *m_tabs;
     QToolButton *m_tabList = nullptr;
     bool m_wrap = false;
@@ -82,13 +96,16 @@ private:
 
     HistoryStore m_store;
     BookmarkStore m_bookmarkStore;
+    CookieJar m_cookieJar;
     QList<HistoryEntry> m_entries;
     QWidget *m_sideContainer;
     QWidget *m_sidebar;
     QWidget *m_bookmarkPanel = nullptr;
+    QWidget *m_cookiePanel = nullptr;
     QStackedWidget *m_panels;
     QToolButton *m_historyButton;
     QToolButton *m_bookmarksButton = nullptr;
+    QToolButton *m_cookiesButton = nullptr;
     QToolButton *m_settingsButton = nullptr;
     QLineEdit *m_filter;
     QLabel *m_historyTitle;
@@ -96,12 +113,18 @@ private:
     QLineEdit *m_bookmarkFilter = nullptr;
     QLabel *m_bookmarkTitle = nullptr;
     BookmarkTree *m_bookmarkTree = nullptr;
+    QLineEdit *m_cookieFilter = nullptr;
+    QLabel *m_cookieTitle = nullptr;
+    CookieTree *m_cookieTree = nullptr;
+    QButtonGroup *m_cookieChips = nullptr;
+    QSet<QString> m_collapsedCookieSites;
     QButtonGroup *m_chips;
     Switch *m_sideSwitch = nullptr;
     Switch *m_wrapSwitch = nullptr;
     ThemeRow *m_themeRow = nullptr;
     QLabel *m_dataCount = nullptr;
     QLabel *m_bookmarkDataCount = nullptr;
+    QLabel *m_cookieDataCount = nullptr;
     QLabel *m_selectionInfo = nullptr;
     PathBar *m_pathBar = nullptr;
 

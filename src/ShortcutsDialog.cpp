@@ -112,6 +112,7 @@ ShortcutsDialog::ShortcutsDialog(QWidget *parent)
             {QT_TR_NOOP("Toggle sidebar"), "Ctrl+B"},
             {QT_TR_NOOP("Toggle history"), "Ctrl+H"},
             {QT_TR_NOOP("Toggle bookmarks"), "Ctrl+Shift+B"},
+            {QT_TR_NOOP("Toggle cookies"), "Ctrl+K"},
             {QT_TR_NOOP("Toggle settings"), "Ctrl+,"},
             {QT_TR_NOOP("Zoom request pane"), "Ctrl+Ctrl"},
             {QT_TR_NOOP("Zoom response pane"), "Alt+Alt"},

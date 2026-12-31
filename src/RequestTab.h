@@ -14,6 +14,7 @@
 #include <QUrl>
 #include <QWidget>
 
+class CookieJar;
 class FoldingEdit;
 class IconButton;
 class HeaderHighlighter;
@@ -40,7 +41,7 @@ class RequestTab : public QWidget
     Q_OBJECT
 
 public:
-    explicit RequestTab(QWidget *parent = nullptr);
+    explicit RequestTab(CookieJar *cookieJar = nullptr, QWidget *parent = nullptr);
     ~RequestTab() override;
 
     QJsonObject requestJson() const;
@@ -92,7 +93,7 @@ private:
     void toggleZoom(ZoomMode target);
 
     void onFinished(QNetworkReply *reply);
-    BuiltRequest buildRequest() const;
+    BuiltRequest buildRequest(bool includeAutoCookies = false) const;
     void setIdleStatus();
     void setSending(bool sending);
     void setHighlighting(bool json, bool markup);
@@ -123,6 +124,7 @@ private:
 
     static QString formatSize(qint64 bytes);
 
+    CookieJar *m_cookieJar = nullptr;
     QNetworkAccessManager *m_nam;
     QPointer<QNetworkReply> m_reply;
     QElapsedTimer m_timer;

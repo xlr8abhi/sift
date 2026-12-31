@@ -61,6 +61,14 @@ protected:
             p.drawPath(ribbon);
             break;
         }
+        case SideRail::Icon::Cookies:
+            p.drawEllipse(QPointF(0, 0), 7.8, 7.8);
+            p.setBrush(ink);
+            p.setPen(Qt::NoPen);
+            p.drawEllipse(QPointF(-2.6, -2.4), 1.3, 1.3);
+            p.drawEllipse(QPointF(2.8, -1.2), 1.1, 1.1);
+            p.drawEllipse(QPointF(-1.4, 3.0), 1.3, 1.3);
+            break;
         case SideRail::Icon::Settings:
             p.drawEllipse(QPointF(0, 0), 3.0, 3.0);
             p.drawEllipse(QPointF(0, 0), 6.2, 6.2);

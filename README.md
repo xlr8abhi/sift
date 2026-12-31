@@ -76,6 +76,7 @@ Most modern API clients (Postman, Insomnia, HTTPie Desktop) are heavy Electron a
 - **Flexible Layout:** Toggle between stacked and side-by-side request/response panes (`Ctrl+\`).
 - **Word Wrap:** Instant toggle with `Alt+Z`.
 - **Bookmarks & History:** Automatic request history (`Ctrl+H`) and custom-labeled bookmarks (`Ctrl+D` / `Ctrl+Shift+B`), all stored locally as plain JSON.
+- **Persistent Cookies (`Ctrl+K`):** One shared cookie jar stored in `~/.local/share/sift/cookies.json` across all tabs (including session cookies), with collapsible domain groups (merging `.domain` and `domain`), active-site pinning, `All | This site | Session` filter chips, per-site clear, add/edit/delete dialog (with multiline JWT editor), automatic `Cookie:` preview, and Netscape `curl -b <file>` import.
 
 ### 🎨 Themes & Customization
 - **Theme Engine:** Fully compatible with your system KDE palette or 60+ built-in [NvChad (base46)](https://github.com/NvChad/base46) themes.
@@ -95,6 +96,7 @@ sift is designed to be fully driven without touching the mouse. Press <kbd>F1</k
 | <kbd>Ctrl</kbd> + <kbd>B</kbd> | Toggle sidebar |
 | <kbd>Ctrl</kbd> + <kbd>H</kbd> | Toggle **History** panel & focus filter |
 | <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>B</kbd> | Toggle **Bookmarks** panel & focus filter |
+| <kbd>Ctrl</kbd> + <kbd>K</kbd> | Toggle **Cookies** panel & focus filter |
 | <kbd>Ctrl</kbd> + <kbd>,</kbd> | Toggle **Settings** panel |
 | <kbd>Esc</kbd> | Cancel running request / Close search |
 | <kbd>Ctrl</kbd> + <kbd>1</kbd> / <kbd>2</kbd> / <kbd>3</kbd> / <kbd>4</kbd> | Switch to **Preview** / **Params** / **Headers** / **Body** tab |
@@ -181,6 +183,7 @@ Everything is stored locally as plain, inspectable files — no database locks o
 | Settings (`sift.ini`) | `~/.config/sift/sift.ini` |
 | History (one JSON per request) | `~/.local/share/sift/history/` |
 | Bookmarks | `~/.local/share/sift/bookmarks.json` |
+| Cookies | `~/.local/share/sift/cookies.json` |
 | Open tabs session | `~/.local/share/sift/session.json` |
 | Custom NvChad (`.lua`) themes | `~/.config/sift/themes/` |
 
@@ -206,6 +209,9 @@ sift/
     ├── HtmlFormat.*      # Background HTML/XML re-indenter
     ├── CurlParser.*        # cURL import parser
     ├── HistoryStore.*      # Local disk history persistence
+    ├── CookieJar.*         # Shared persistent cookie jar & Netscape import
+    ├── CookieList.*        # Collapsible domain-grouped Cookies panel tree
+    ├── CookieDialog.*      # Add/edit/delete cookie dialog
     ├── SaveResponseDialog.* # Save response to disk dialog
     └── Theme.*             # KDE & base46 theme engine
 ```

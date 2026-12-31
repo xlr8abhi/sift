@@ -267,6 +267,9 @@ QSplitter::handle { background: transparent; }
 #urlBar QPushButton#sendButton:hover { background: %ACH%; }
 
 QLabel#panelTitle { color: %DM%; padding: 12px 12px 8px 12px; }
+QToolButton#panelAction { color: %DM%; background: transparent; border: none; border-radius: 5px;
+                          padding: 0; font-size: 16px; }
+QToolButton#panelAction:hover { color: %TX%; background: %P2%; }
 QLabel#meta { color: %DM%; }
 QLabel#fieldLabel { color: %TX%; }
 QLabel#sectionLabel { color: %DM%; padding: 6px 12px 8px 12px; border-top: 1px solid %LN%; margin-top: 2px; }

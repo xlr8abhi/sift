@@ -205,6 +205,7 @@ CurlImport parseCurl(const QString &command)
     QStringList dataParts;
     bool getMode = false;
     bool head = false;
+    QString cookieFile;
     QStringList unsupported;
 
     auto addHeader = [&](const QString &line) {
@@ -241,8 +242,8 @@ CurlImport parseCurl(const QString &command)
         } else if (name == "cookie") {
             if (arg.contains('='))
                 headers.append({QString("Cookie"), arg});
-            else
-                unsupported << "cookie file";
+            else if (!arg.trimmed().isEmpty())
+                cookieFile = arg.trimmed();
         } else if (name == "user-agent")
             headers.append({QString("User-Agent"), arg});
         else if (name == "referer")
@@ -383,6 +384,7 @@ CurlImport parseCurl(const QString &command)
 
     result.ok = true;
     result.request = request;
+    result.cookieFile = cookieFile;
     unsupported.removeDuplicates();
     if (!unsupported.isEmpty())
         result.note = unsupported.join(", ");
